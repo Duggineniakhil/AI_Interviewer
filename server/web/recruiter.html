@@ -80,7 +80,91 @@ async function detail(id){
    const pre=row.querySelector('pre')||node(row,'pre','');
    pre.textContent=data.turns.map(t=>Math.floor(t.started_ms/1000)+'s  '+t.speaker+' · '+t.text+(t.interrupted?' [interrupted]':'')).join('\n\n')||'No turns yet.';
   });
+  if(['completed','abandoned'].includes(c.status)){
+   node(row,'button','Evaluation report',()=>showReport(c.id,row));
+  }
  }
+}
+async function showReport(id,row){
+ const path='sessions/'+id;
+ const data=await api(path+'/report');
+ const box=row.querySelector('.report')||node(row,'section','');
+ box.className='report';box.replaceChildren();
+ const report=data.report;
+ if(report){
+  node(box,'h2','Suggested outcome · '+report.recommendation);
+  node(box,'p',(report.partial?'Partial interview · ':'')+
+    report.confidence+' confidence'+(report.weighted_score===null?'':' · '+report.weighted_score+' / 4'));
+  node(box,'p',report.formula);
+  if(report.flags.length)node(box,'p','Review flags · '+report.flags.join(', ').replaceAll('_',' '));
+  const recordings=data.recording_consented?await api(path+'/recordings').catch(()=>[]):[];
+  const transcript=await api(path+'/transcript');
+  let player;
+  if(recordings.length){
+   player=node(box,'audio','');player.controls=true;player.preload='none';
+  }else if(data.recording_consented){
+   node(box,'p','Recording is still processing or unavailable. Refresh to check.');
+  }
+  function playTurn(turn){
+   const recording=recordings.find(r=>turn?.captured_at_ms>=r.start_ms&&turn?.captured_at_ms<r.end_ms);
+   if(!recording)return null;
+   return ()=>{
+    const offset=(turn.captured_at_ms-recording.start_ms)/1000;
+    if(player.src!==recording.url)player.src=recording.url;
+    player.currentTime=offset;player.play().catch(e=>$('notice').textContent=e.message);
+   };
+  }
+  for(const item of report.competencies){
+   const card=node(box,'article','');
+   node(card,'h3',item.name+' · '+(item.score===null?item.status.replaceAll('_',' '):item.score+' / 4'));
+   if(item.anchor)node(card,'p',item.anchor);
+   if(item.rationale)node(card,'p',item.rationale);
+   for(const q of item.evidence){
+    node(card,'blockquote',q.quote);
+    const play=playTurn(transcript.turns.find(t=>t.id===q.turn_id));
+    if(play)node(card,'button','Play evidence turn',play);
+   }
+  }
+  const details=node(box,'details','');
+  node(details,'summary','Full transcript');
+  for(const turn of transcript.turns){
+   const line=node(details,'p',Math.floor(turn.started_ms/1000)+'s · '+turn.speaker+' · '+
+    turn.kind+' · '+turn.text+(turn.interrupted?' [interrupted]':''));
+   const play=playTurn(turn);
+   if(play)node(line,'button','Play turn',play);
+  }
+ }else{
+  node(box,'p',data.error||'Evaluation · '+data.evaluation_status);
+  if(['unrequested','failed'].includes(data.evaluation_status)){
+   node(box,'button',data.evaluation_status==='failed'?'Retry evaluation':'Request evaluation',async()=>{
+    await api(path+'/report',{});await showReport(id,row);
+   });
+  }
+ }
+ node(box,'button','Refresh report',()=>showReport(id,row));
+ node(box,'h3','Recruiter decisions');
+ for(const d of data.decisions){
+  const edits=Object.entries(d.overrides).map(([key,value])=>
+   (report?.competencies.find(c=>c.id===key)?.name||key)+' '+value+'/4');
+  node(box,'p',d.outcome+' · '+d.note+(edits.length?' · Overrides '+edits.join(', '):''));
+ }
+ const form=node(box,'form',''), outcome=node(form,'select','');
+ outcome.setAttribute('aria-label','Recruiter outcome');
+ for(const name of ['advance','hold','reject'])node(outcome,'option',name);
+ const overrides=new Map();
+ for(const c of report?.competencies||[]){
+  const label=node(form,'label',c.name+' score override');
+  const input=node(label,'input','');input.type='number';input.min=1;input.max=4;
+  input.placeholder=c.score??'Optional';overrides.set(c.id,input);
+ }
+ const note=node(node(form,'label','Decision note'),'textarea','');note.required=true;note.maxLength=500;
+ node(form,'button','Save decision').type='submit';
+ form.onsubmit=async e=>{
+  e.preventDefault();const edits={};
+  for(const [key,input] of overrides)if(input.value)edits[key]=Number(input.value);
+  await api(path+'/decisions',{outcome:outcome.value,note:note.value,overrides:edits});
+  await showReport(id,row);
+ };
 }
 function add(t={}){
  const fs=$('topic').content.firstElementChild.cloneNode(true);

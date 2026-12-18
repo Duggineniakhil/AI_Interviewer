@@ -88,6 +88,7 @@ class Attempt(Base):
     candidate_email = Column(String, nullable=False)
     consent_at = Column(BigInteger)
     consent_text_version = Column(String)
+    recording_consent_at = Column(BigInteger)
     resume_token_hash = Column(String, nullable=False)
     room_name = Column(String, unique=True, nullable=False)
     state = Column(document, default=dict, nullable=False)
@@ -111,6 +112,7 @@ class Turn(Base):
     competency_id = Column(String)
     started_ms = Column(Integer, nullable=False)
     ended_ms = Column(Integer, nullable=False)
+    captured_at_ms = Column(BigInteger)
     interrupted = Column(Boolean, default=False, nullable=False)
 
 
@@ -121,3 +123,34 @@ class Event(Base):
     type = Column(String, nullable=False)
     at_ms = Column(BigInteger, default=now, nullable=False)
     payload = Column(document, default=dict, nullable=False)
+
+
+class EvaluationJob(Base):
+    __tablename__ = "evaluation_jobs"
+    session_id = Column(ForeignKey("sessions.id"), primary_key=True)
+    status = Column(String, index=True, nullable=False, default="queued")
+    attempts = Column(Integer, nullable=False, default=0)
+    created_at = Column(BigInteger, nullable=False, default=now)
+    lease_until = Column(BigInteger)
+    lease = Column(String)
+    report = Column(document)
+    error = Column(Text)
+
+
+class Decision(Base):
+    __tablename__ = "decisions"
+    id = Column(String, primary_key=True, default=uid)
+    session_id = Column(ForeignKey("sessions.id"), index=True, nullable=False)
+    recruiter_id = Column(ForeignKey("recruiters.id"), nullable=False)
+    outcome = Column(String, nullable=False)
+    note = Column(Text, nullable=False)
+    overrides = Column(document, nullable=False, default=dict)
+    at = Column(BigInteger, nullable=False, default=now)
+
+
+class Recording(Base):
+    __tablename__ = "recordings"
+    id = Column(String, primary_key=True)
+    session_id = Column(ForeignKey("sessions.id"), index=True, nullable=False)
+    generation = Column(Integer, nullable=False)
+    object_key = Column(String, nullable=False)

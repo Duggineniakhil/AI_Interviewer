@@ -268,3 +268,27 @@ class Core(unittest.TestCase):
         self.assertEqual(len(data["turns"]), 11)
         self.assertIn("Redis", data["turns"][4]["text"])
         self.assertEqual(data["turns"][-1]["kind"], "close")
+
+    def test_evaluation_queue_and_decision(self):
+        from eval_jobs import run_one
+
+        self.start()
+        path = self.url + "/report"
+        self.assertEqual(self.api.post(path, headers=self.owner).status_code, 409)
+        self.post("end", generation=1)
+        self.assertEqual(
+            self.api.get(path, headers=self.owner).json()["evaluation_status"], "queued"
+        )
+        self.assertEqual(self.api.get(path, headers=self.auth).status_code, 401)
+        self.assertTrue(asyncio.run(run_one(lambda: [])))
+        self.assertFalse(asyncio.run(run_one(lambda: [])))
+        response = self.api.get(path, headers=self.owner).json()
+        self.assertEqual(response["report"]["recommendation"], "hold")
+        self.assertIn("evaluation_consent_unavailable", response["report"]["flags"])
+        self.assertEqual(self.api.post(path, headers=self.owner).json()["status"], "ready")
+        choice = {"outcome": "hold", "note": "Needs manual review.", "overrides": {"storage": 3}}
+        self.assertEqual(
+            self.api.post(self.url + "/decisions", headers=self.owner, json=choice).status_code, 201
+        )
+        decision = self.api.get(path, headers=self.owner).json()["decisions"][0]
+        self.assertEqual(decision["overrides"], {"storage": 3})

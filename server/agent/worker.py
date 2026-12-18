@@ -18,6 +18,7 @@ from livekit.agents.voice import room_io
 
 import director
 from agent.spike import build_session, interview_models
+from recordings import begin_recording, stop_recording
 from sessions import checkpoint
 
 server = AgentServer()
@@ -78,7 +79,7 @@ class Interviewer(Agent):
     async def on_user_turn_completed(self, turn_ctx, new_message):
         text = (new_message.text_content or "").strip()
         if text:
-            self.queue.put_nowait(text)
+            self.queue.put_nowait((text, new_message.transcript_confidence))
         # The serial loop handles speech and persistence, never free-form chat.
         raise StopResponse()
 
@@ -170,7 +171,7 @@ async def run(ctx):
         nudges = 0
         while not done.is_set():
             try:
-                text = await asyncio.wait_for(queue.get(), 1)
+                text, confidence = await asyncio.wait_for(queue.get(), 1)
             except TimeoutError:
                 tick = await save("tick")
                 if not tick:
@@ -191,7 +192,7 @@ async def run(ctx):
                 continue
             duration = int((time.monotonic() - started) * 1000) if started else 0
             started = None
-            accepted = await save("answer", text=text, duration=duration)
+            accepted = await save("answer", text=text, duration=duration, confidence=confidence)
             if not accepted:
                 return
             move = await select_move(models, state, accepted["elapsed"], text)
@@ -203,6 +204,7 @@ async def run(ctx):
             idle, nudges = time.monotonic(), 0
 
     tasks = []
+    recording_id = None
     try:
         await session.start(
             agent=Interviewer(queue),
@@ -210,7 +212,10 @@ async def run(ctx):
             record=False,
             room_options=room_io.RoomOptions(participant_identity=identity, text_input=False),
         )
-        tasks = [asyncio.create_task(f()) for f in (heartbeat, interview, done.wait)]
+        tasks = [asyncio.create_task(f()) for f in (heartbeat, done.wait)]
+        recording_id = await begin_recording(sid, generation, ctx.room.name)
+        if not done.is_set():
+            tasks.append(asyncio.create_task(interview()))
         finished, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         for task in finished:
             task.result()
@@ -220,6 +225,7 @@ async def run(ctx):
         await asyncio.gather(*tasks, return_exceptions=True)
         await shutdown()
         await session.aclose()
+        await stop_recording(recording_id)
         await asyncio.gather(*(provider.aclose() for provider in providers))
         ctx.shutdown("Interview stopped")
 

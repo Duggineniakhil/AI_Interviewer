@@ -10,6 +10,7 @@ body{max-width:720px;margin:7vh auto;padding:0 24px;background:#141713;color:#f6
 <label>Full name<input name="name" required autocomplete="name"></label>
 <label>Email<input type="email" name="email" required autocomplete="email"></label>
 <label><input type="checkbox" required> <span id="consent"></span> I agree.</label>
+<label id="recording" hidden><input type="checkbox" name="record"> I also agree to audio recording for recruiter playback.</label>
 <p><button class="primary">Continue</button></p></form>
 <section id="room" hidden>
 <p>Use headphones. Pause to disconnect and return within three minutes on this browser. Ending is permanent.</p>
@@ -22,6 +23,7 @@ body{max-width:720px;margin:7vh auto;padding:0 24px;background:#141713;color:#f6
 <script>
 const $=id=>document.getElementById(id), slug=location.pathname.split('/').pop(), key='samvad:'+slug;
 let auth=JSON.parse(localStorage.getItem(key)), room, mic, generation, poll, recovering=false, busy=false;
+let blurReported=false;
 const message=text=>$('state').textContent=text;
 async function api(path,body,keepalive=false){
  const r=await fetch('/api/'+path,{method:body?'POST':'GET',keepalive,headers:{'Content-Type':'application/json',Authorization:'Bearer '+(auth?.token||'')},body:JSON.stringify(body)});
@@ -50,15 +52,17 @@ async function init(){
  }
  const info=await api('public/'+slug);
  $('title').textContent=info.title;$('intro').textContent=info.duration_min+' minutes · Voice only';
- $('consent').textContent=info.consent;$('entry').hidden=false;message('');
+ $('consent').textContent=info.consent;$('recording').hidden=!info.recording_available;
+ $('entry').hidden=false;message('');
  $('entry').onsubmit=async e=>{
   e.preventDefault();const button=e.submitter;button.disabled=true;
   try{
    if(!auth){
-    auth=await api('public/'+slug+'/sessions',Object.fromEntries(new FormData(e.target)));
+    const {name,email}=Object.fromEntries(new FormData(e.target));
+    auth=await api('public/'+slug+'/sessions',{name,email});
     auth.title=info.title;localStorage.setItem(key,JSON.stringify(auth));
    }
-   await call('/consent',{accepted:true,version:info.version});
+   await call('/consent',{accepted:true,version:info.version,record:e.target.elements.record.checked});
    $('entry').hidden=true;await init();
   }catch(e){message(e.message)}finally{button.disabled=false}
  };
@@ -98,6 +102,12 @@ async function leave(end=false){
 $('pause').onclick=()=>leave();
 $('end').onclick=()=>{if(confirm('End the interview permanently?'))leave(true)};
 window.addEventListener('pagehide',()=>{if(room&&!busy)leave()});
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden&&room&&generation&&!busy&&!blurReported){
+  blurReported=true;
+  call('/tab-blur',{generation},true).catch(()=>{blurReported=false});
+ }
+});
 async function monitor(r){
  if(r!==room||busy||recovering)return;
  recovering=true;

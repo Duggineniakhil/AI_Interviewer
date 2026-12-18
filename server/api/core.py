@@ -21,14 +21,32 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 import director
-from database import DB, Attempt, Event, Interview, Login, Recruiter, Turn, now, uid
+from database import (
+    DB,
+    Attempt,
+    Decision,
+    EvaluationJob,
+    Event,
+    Interview,
+    Login,
+    Recording,
+    Recruiter,
+    Turn,
+    now,
+    uid,
+)
+from eval_jobs import enqueue
+from recordings import configuration, playback
 from sessions import TERMINAL, event, expire, pause
 
 router = APIRouter(prefix="/api")
 auth = HTTPBearer()
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
-CONSENT = "An AI interviewer will process your audio and store a transcript for recruiter review."
-VERSION = "voice-v1"
+CONSENT = (
+    "An AI interviewer and its speech providers process your audio. Your transcript is stored "
+    "for recruiter review, and redacted excerpts may be sent to an AI evaluator."
+)
+VERSION = "voice-v2"
 
 
 class Input(BaseModel):
@@ -73,11 +91,20 @@ class Candidate(Input):
 
 class Consent(Input):
     accepted: Literal[True]
-    version: Literal["voice-v1"]
+    version: Literal["voice-v1", "voice-v2"]
+    record: bool = False
 
 
 class Generation(Input):
     generation: int = Field(ge=1)
+
+
+class DecisionInput(Input):
+    outcome: Literal["advance", "hold", "reject"]
+    note: Text
+    overrides: dict[str, Annotated[int, Field(strict=True, ge=1, le=4)]] = Field(
+        default_factory=dict, max_length=12
+    )
 
 
 def digest(token):
@@ -232,6 +259,7 @@ def public(slug: str):
             "duration_min": item.duration_min,
             "consent": CONSENT,
             "version": VERSION,
+            "recording_available": configuration() is not None,
         }
 
 
@@ -266,6 +294,8 @@ def consent(sid: str, data: Consent, key: Annotated[str, Depends(bearer)]):
         if not a.consent_at:
             a.consent_at = now()
             a.consent_text_version = data.version
+            if data.version == VERSION and data.record and configuration():
+                a.recording_consent_at = now()
             event(db, a, "consent", version=data.version)
         return {"consented": True}
 
@@ -365,6 +395,7 @@ def release(sid, key, gen, end):
             if end:
                 a.status = "completed"
                 event(db, a, "completed", reason="candidate ended")
+                enqueue(db, a.id)
             else:
                 pause(db, a, "browser disconnected")
         return {"status": a.status}
@@ -378,3 +409,88 @@ def disconnect(sid: str, data: Generation, key: Annotated[str, Depends(bearer)])
 @router.post("/sessions/{sid}/end")
 def end(sid: str, data: Generation, key: Annotated[str, Depends(bearer)]):
     return release(sid, key, data.generation, True)
+
+
+@router.post("/sessions/{sid}/tab-blur")
+def tab_blur(sid: str, data: Generation, key: Annotated[str, Depends(bearer)]):
+    with DB.begin() as db:
+        attempt = candidate(db, sid, key)
+        if attempt.generation == data.generation and attempt.status == "in_progress":
+            previous = db.scalar(
+                select(Event.id).filter_by(session_id=sid, type="tab_blur").limit(1)
+            )
+            if not previous:
+                event(db, attempt, "tab_blur")
+    return {"received": True}
+
+
+def owned_attempt(db, sid, user, *, lock=False):
+    attempt = db.get(Attempt, sid, with_for_update=lock)
+    if not attempt:
+        raise HTTPException(404, "Session not found")
+    role(db, attempt.interview_id, user)
+    return attempt
+
+
+@router.get("/sessions/{sid}/report")
+def report(sid: str, user: Annotated[str, Depends(owner)]):
+    with DB() as db:
+        attempt = owned_attempt(db, sid, user)
+        job = db.get(EvaluationJob, sid)
+        decisions = db.scalars(
+            select(Decision)
+            .filter_by(session_id=sid)
+            .order_by(Decision.at.desc(), Decision.id.desc())
+        )
+        return {
+            **summary(attempt),
+            "evaluation_status": job.status if job else "unrequested",
+            "report": job.report if job else None,
+            "error": job.error if job else None,
+            "decisions": [
+                {"outcome": d.outcome, "note": d.note, "overrides": d.overrides, "at": d.at}
+                for d in decisions
+            ],
+            "recording_consented": bool(attempt.recording_consent_at),
+        }
+
+
+@router.post("/sessions/{sid}/report", status_code=202)
+def request_report(sid: str, user: Annotated[str, Depends(owner)]):
+    with DB.begin() as db:
+        attempt = owned_attempt(db, sid, user, lock=True)
+        if attempt.status not in TERMINAL:
+            raise HTTPException(409, "Interview is still open")
+        job = db.get(EvaluationJob, sid, with_for_update=True)
+        if not job:
+            enqueue(db, sid)
+        elif job.status == "failed":
+            job.status, job.error = "queued", None
+        return {"status": job.status if job else "queued"}
+
+
+@router.post("/sessions/{sid}/decisions", status_code=201)
+def save_decision(sid: str, data: DecisionInput, user: Annotated[str, Depends(owner)]):
+    with DB.begin() as db:
+        attempt = owned_attempt(db, sid, user, lock=True)
+        if attempt.status not in TERMINAL:
+            raise HTTPException(409, "Interview is still open")
+        rubric = attempt.state.get("rubric") or db.get(Interview, attempt.interview_id).rubric
+        if data.overrides.keys() - {topic["id"] for topic in rubric}:
+            raise HTTPException(422, "Unknown competency in score overrides")
+        db.add(Decision(session_id=sid, recruiter_id=user, **data.model_dump()))
+        return {"saved": True}
+
+
+@router.get("/sessions/{sid}/recordings")
+async def recordings(sid: str, user: Annotated[str, Depends(owner)]):
+    def lookup():
+        with DB() as db:
+            attempt = owned_attempt(db, sid, user)
+            if not attempt.recording_consent_at or attempt.status not in TERMINAL:
+                return attempt.room_name, {}
+            rows = db.scalars(select(Recording).filter_by(session_id=sid))
+            return attempt.room_name, {row.id: row.object_key for row in rows}
+
+    room, records = await asyncio.to_thread(lookup)
+    return await playback(room, records)
