@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Samvad | Voice test</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; background: #14110f; color: #f6f3ee; max-width: 760px; margin: 40px auto; padding: 0 20px; }
+  button { font: inherit; padding: 10px 18px; border: 1px solid #f6f3ee; background: transparent; color: inherit; cursor: pointer; margin-right: 8px; }
+  button:disabled { opacity: .35; cursor: default; }
+  #state { margin: 16px 0; font-family: ui-monospace, monospace; color: #9fc5b0; }
+  #log { font-family: ui-monospace, monospace; font-size: 13px; white-space: pre-wrap; border-top: 1px solid #333; padding-top: 12px; }
+  .agent { color: #9fc5b0; } .user { color: #f6f3ee; } .sys { color: #8a8580; }
+</style>
+</head>
+<body>
+<h1>Samvad voice test</h1>
+<p>Use headphones. Check your microphone locally for five seconds. No audio leaves your device during this check.</p>
+<button id="check">Check microphone</button><meter id="level" aria-label="Microphone level" min="0" max="1" value="0"></meter>
+<p>Start sends your audio to the AI interviewer and uses API credits. This test ends after two minutes. Press Stop when finished.</p>
+<button id="start" disabled>Start</button><button id="stop" disabled>Stop</button>
+<div id="state" role="status">Loading voice client…</div>
+<div id="log"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.min.js"></script>
+<script>
+const logEl = document.getElementById('log'), stateEl = document.getElementById('state');
+const startBtn = document.getElementById('start'), stopBtn = document.getElementById('stop');
+const checkBtn = document.getElementById('check'), level = document.getElementById('level');
+const ready = !!window.LivekitClient?.createLocalAudioTrack;
+startBtn.disabled = !ready;
+stateEl.textContent = ready ? 'Ready' : 'Voice client unavailable. Check your connection and reload.';
+let deadline;
+checkBtn.onclick = async () => {
+  checkBtn.disabled = startBtn.disabled = true;
+  let stream, context;
+  try {
+    context = new AudioContext();
+    await context.resume();
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const analyser = context.createAnalyser();
+    context.createMediaStreamSource(stream).connect(analyser);
+    const samples = new Float32Array(analyser.fftSize);
+    stateEl.textContent = 'Speak now…';
+    let peak = 0;
+    const end = performance.now() + 5000;
+    while (performance.now() < end) {
+      analyser.getFloatTimeDomainData(samples);
+      level.value = Math.min(1, 4 * Math.max(...samples.map(Math.abs)));
+      peak = Math.max(peak, level.value);
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    stateEl.textContent = peak > .04 ? 'Audio detected. Microphone off.' : 'Very low signal. Check your input device.';
+  } catch (e) {
+    stateEl.textContent = e.message;
+  } finally {
+    stream?.getTracks().forEach(track => track.stop());
+    context?.close();
+    level.value = 0;
+    checkBtn.disabled = false;
+    startBtn.disabled = !ready;
+  }
+};
+let room = null, mic = null, t0 = performance.now();
+
+function resetRoom() {
+  clearTimeout(deadline);
+  checkBtn.disabled = false;
+  mic?.stop();
+  mic = null;
+  room = null;
+  document.querySelectorAll('audio').forEach(el => el.remove());
+  stateEl.textContent = 'idle';
+  stopBtn.disabled = true;
+  startBtn.disabled = false;
+}
+
+function log(cls, text) {
+  const d = document.createElement('div');
+  d.className = cls;
+  d.textContent = `[${((performance.now() - t0) / 1000).toFixed(1)}s] ${text}`;
+  logEl.appendChild(d);
+  window.scrollTo(0, document.body.scrollHeight);
+}
+
+startBtn.onclick = async () => {
+  const { Room, RoomEvent, Track, createLocalAudioTrack } = LivekitClient;
+  checkBtn.disabled = startBtn.disabled = true;
+  stateEl.textContent = 'Connecting…';
+  t0 = performance.now();
+  try {
+    // Check microphone access before dispatching a paid agent.
+    mic = await createLocalAudioTrack({ echoCancellation: true, noiseSuppression: true });
+    const res = await fetch('/spike/token', { method: 'POST' });
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+    const { url, token, room: name } = await res.json();
+    room = new Room({ adaptiveStream: true, dynacast: true });
+    const current = room;
+
+    room.on(RoomEvent.TrackSubscribed, (track) => {
+      if (track.kind === Track.Kind.Audio) document.body.appendChild(track.attach());
+    });
+    room.on(RoomEvent.ParticipantConnected, p => log('sys', `joined: ${p.identity}`));
+    room.on(RoomEvent.ParticipantDisconnected, p => {
+      log('sys', `left: ${p.identity}`);
+      if (room === current && p.isAgent) current.disconnect();
+    });
+    room.on(RoomEvent.Reconnecting, () => log('sys', 'reconnecting…'));
+    room.on(RoomEvent.Reconnected, () => log('sys', 'reconnected'));
+    room.on(RoomEvent.Disconnected, r => { log('sys', `disconnected (${r})`); resetRoom(); });
+    room.on(RoomEvent.ParticipantAttributesChanged, (changed) => {
+      if (changed['lk.agent.state']) stateEl.textContent = `agent: ${changed['lk.agent.state']}`;
+    });
+    // Final transcripts for both sides arrive on the lk.transcription text stream.
+    room.registerTextStreamHandler('lk.transcription', async (reader, who) => {
+      const text = await reader.readAll();
+      const final = reader.info.attributes?.['lk.transcription_final'];
+      if (final === 'false') return;
+      if (room !== current) return;
+      const isAgent = who.identity !== current.localParticipant.identity;
+      if (text.trim()) log(isAgent ? 'agent' : 'user', `${isAgent ? 'AGENT' : 'YOU'}: ${text}`);
+    });
+
+    await room.connect(url, token);
+    deadline = setTimeout(() => current.disconnect(), 120000);
+    await room.localParticipant.publishTrack(mic);
+    log('sys', `connected to ${name}; waiting for agent`);
+    stopBtn.disabled = false;
+  } catch (e) {
+    log('sys', `error: ${e.message}`);
+    try { await room?.disconnect(); } finally { resetRoom(); }
+  }
+};
+
+stopBtn.onclick = async () => {
+  stopBtn.disabled = true;
+  try { await room?.disconnect(); } finally { resetRoom(); }
+};
+</script>
+</body>
+</html>

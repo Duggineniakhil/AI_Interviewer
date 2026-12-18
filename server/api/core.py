@@ -1,0 +1,380 @@
+import asyncio
+import hashlib
+import os
+import secrets
+from datetime import timedelta
+from typing import Annotated, Literal
+
+from aiohttp import ClientError
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from livekit import api
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    StringConstraints,
+    model_validator,
+)
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+
+import director
+from database import DB, Attempt, Event, Interview, Login, Recruiter, Turn, now, uid
+from sessions import TERMINAL, event, expire, pause
+
+router = APIRouter(prefix="/api")
+auth = HTTPBearer()
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+CONSENT = "An AI interviewer will process your audio and store a transcript for recruiter review."
+VERSION = "voice-v1"
+
+
+class Input(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Credentials(Input):
+    email: EmailStr
+    password: str = Field(min_length=10, max_length=128)
+
+
+class Topic(Input):
+    id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,40}$")
+    name: Text
+    weight: int = Field(ge=1, le=100)
+    must_have: bool = False
+    anchors: list[Text] = Field(min_length=4, max_length=4)
+    questions: list[Text] = Field(min_length=1, max_length=12)
+
+
+class Role(Input):
+    title: Text
+    job_description: str = Field(min_length=1, max_length=20000, pattern=r"\S")
+    duration_min: int = Field(default=12, ge=2, le=30)
+    rubric: list[Topic] = Field(min_length=1, max_length=12)
+    status: Literal["open", "closed"] = "open"
+
+    @model_validator(mode="after")
+    def validate_topics(self):
+        if len({t.id for t in self.rubric}) != len(self.rubric):
+            raise ValueError("Competency IDs must be unique")
+        budget = self.duration_min * 60 * 0.775
+        if min(t.weight for t in self.rubric) * budget / sum(t.weight for t in self.rubric) < 15:
+            raise ValueError("Allow at least 15 seconds per competency")
+        return self
+
+
+class Candidate(Input):
+    name: Text
+    email: EmailStr
+
+
+class Consent(Input):
+    accepted: Literal[True]
+    version: Literal["voice-v1"]
+
+
+class Generation(Input):
+    generation: int = Field(ge=1)
+
+
+def digest(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def password_hash(password, salt):
+    return hashlib.scrypt(
+        password.encode(), salt=salt.encode(), n=2**15, r=8, p=1, maxmem=64 * 1024**2
+    ).hex()
+
+
+def bearer(cred: Annotated[HTTPAuthorizationCredentials, Depends(auth)]):
+    return digest(cred.credentials)
+
+
+def owner(key: Annotated[str, Depends(bearer)]):
+    with DB() as db:
+        login = db.get(Login, key)
+        if not login or login.expires <= now():
+            raise HTTPException(401, "Sign in again")
+        return login.owner
+
+
+@router.post("/register", status_code=201)
+def register(data: Credentials):
+    salt = secrets.token_hex(16)
+    encoded = salt + ":" + password_hash(data.password, salt)
+    try:
+        with DB.begin() as db:
+            db.add(Recruiter(email=data.email.lower(), password_hash=encoded))
+    except IntegrityError:
+        raise HTTPException(409, "Email already registered")
+    return {"registered": True}
+
+
+@router.post("/login")
+def login(data: Credentials):
+    with DB() as db:
+        account = db.scalar(select(Recruiter).filter_by(email=data.email.lower()))
+    salt, expected = account.password_hash.split(":") if account else ("0" * 32, "")
+    if not secrets.compare_digest(password_hash(data.password, salt), expected):
+        raise HTTPException(401, "Invalid email or password")
+    token = secrets.token_urlsafe(32)
+    with DB.begin() as db:
+        db.add(Login(digest=digest(token), owner=account.id, expires=now() + 86_400_000))
+    return {"token": token}
+
+
+@router.post("/logout")
+def logout(key: Annotated[str, Depends(bearer)]):
+    with DB.begin() as db:
+        login = db.get(Login, key)
+        if login:
+            db.delete(login)
+    return {"logged_out": True}
+
+
+def role(db, rid, user):
+    item = db.get(Interview, rid)
+    if not item or item.recruiter_id != user:
+        raise HTTPException(404, "Interview not found")
+    return item
+
+
+def view(item):
+    return {
+        "id": item.id,
+        "title": item.title,
+        "status": item.status,
+        "duration_min": item.duration_min,
+        "share_path": "/i/" + item.share_slug,
+    }
+
+
+@router.post("/interviews", status_code=201)
+def create(data: Role, user: Annotated[str, Depends(owner)]):
+    with DB.begin() as db:
+        item = Interview(recruiter_id=user, **data.model_dump())
+        db.add(item)
+        db.flush()
+        return view(item)
+
+
+@router.get("/interviews")
+def interviews(user: Annotated[str, Depends(owner)]):
+    with DB() as db:
+        return [view(i) for i in db.scalars(select(Interview).filter_by(recruiter_id=user))]
+
+
+@router.put("/interviews/{rid}")
+def update(rid: str, data: Role, user: Annotated[str, Depends(owner)]):
+    with DB.begin() as db:
+        item = role(db, rid, user)
+        for name, value in data.model_dump().items():
+            setattr(item, name, value)
+        return view(item)
+
+
+def summary(a):
+    return {
+        "id": a.id,
+        "name": a.candidate_name,
+        "email": a.candidate_email,
+        "status": a.status,
+        "elapsed_active_ms": a.elapsed_active_ms,
+        "consent_at": a.consent_at,
+    }
+
+
+@router.get("/interviews/{rid}")
+def detail(rid: str, user: Annotated[str, Depends(owner)]):
+    with DB() as db:
+        item = role(db, rid, user)
+        return dict(
+            **view(item),
+            job_description=item.job_description,
+            rubric=item.rubric,
+            candidates=[
+                summary(a) for a in db.scalars(select(Attempt).filter_by(interview_id=rid))
+            ],
+        )
+
+
+@router.get("/sessions/{sid}/transcript")
+def transcript(sid: str, user: Annotated[str, Depends(owner)]):
+    with DB() as db:
+        a = db.get(Attempt, sid)
+        if not a:
+            raise HTTPException(404)
+        role(db, a.interview_id, user)
+        return dict(
+            **summary(a),
+            turns=list(db.scalars(select(Turn).filter_by(session_id=sid).order_by(Turn.seq))),
+            events=list(db.scalars(select(Event).filter_by(session_id=sid).order_by(Event.at_ms))),
+        )
+
+
+def shared(db, slug):
+    item = db.scalar(select(Interview).filter_by(share_slug=slug, status="open"))
+    if not item:
+        raise HTTPException(404, "Interview unavailable")
+    return item
+
+
+@router.get("/public/{slug}")
+def public(slug: str):
+    with DB() as db:
+        item = shared(db, slug)
+        return {
+            "title": item.title,
+            "duration_min": item.duration_min,
+            "consent": CONSENT,
+            "version": VERSION,
+        }
+
+
+@router.post("/public/{slug}/sessions", status_code=201)
+def invite(slug: str, data: Candidate):
+    token = secrets.token_urlsafe(32)
+    with DB.begin() as db:
+        item = shared(db, slug)
+        a = Attempt(
+            interview_id=item.id,
+            candidate_name=data.name,
+            candidate_email=data.email,
+            room_name="interview-" + uid(),
+            resume_token_hash=digest(token),
+        )
+        db.add(a)
+        db.flush()
+        return {"id": a.id, "token": token}
+
+
+def candidate(db, sid, key):
+    a = db.get(Attempt, sid, with_for_update=True)
+    if not a or not secrets.compare_digest(a.resume_token_hash, key):
+        raise HTTPException(404, "Session not found")
+    return a
+
+
+@router.post("/sessions/{sid}/consent")
+def consent(sid: str, data: Consent, key: Annotated[str, Depends(bearer)]):
+    with DB.begin() as db:
+        a = candidate(db, sid, key)
+        if not a.consent_at:
+            a.consent_at = now()
+            a.consent_text_version = data.version
+            event(db, a, "consent", version=data.version)
+        return {"consented": True}
+
+
+@router.get("/sessions/{sid}")
+def status(sid: str, key: Annotated[str, Depends(bearer)]):
+    with DB.begin() as db:
+        a = candidate(db, sid, key)
+        expire(db, a, now())
+        return {
+            "status": a.status,
+            "consented": bool(a.consent_at),
+            "elapsed_active_ms": a.elapsed_active_ms,
+        }
+
+
+@router.post("/sessions/{sid}/token")
+def token(sid: str, key: Annotated[str, Depends(bearer)]):
+    with DB.begin() as db:
+        a = candidate(db, sid, key)
+        if not a.consent_at:
+            raise HTTPException(403, "Consent required")
+        expire(db, a, now())
+        if a.status in TERMINAL:
+            raise HTTPException(409, "Session ended")
+        item = db.get(Interview, a.interview_id)
+        if not a.state and item.status != "open":
+            raise HTTPException(409, "Interview closed")
+        if not all(os.getenv(k) for k in ("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET")):
+            raise HTTPException(503, "LiveKit is not configured")
+        jwt = (
+            api.AccessToken()
+            .with_identity("candidate-" + sid)
+            .with_ttl(timedelta(minutes=5))
+            .with_grants(
+                api.VideoGrants(
+                    room_join=True,
+                    room=a.room_name,
+                    can_publish_sources=["microphone"],
+                    can_publish_data=False,
+                )
+            )
+            .to_jwt()
+        )
+        return {"url": os.environ["LIVEKIT_URL"], "token": jwt}
+
+
+async def dispatch(room, sid, generation):
+    async with api.LiveKitAPI() as lk:
+        await lk.agent_dispatch.create_dispatch(
+            api.CreateAgentDispatchRequest(
+                room=room, agent_name="samvad-interview", metadata=f"{sid}:{generation}"
+            )
+        )
+
+
+@router.post("/sessions/{sid}/dispatch")
+async def start(sid: str, key: Annotated[str, Depends(bearer)]):
+    room, gen = await asyncio.to_thread(reserve, sid, key)
+    try:
+        await asyncio.wait_for(dispatch(room, sid, gen), timeout=8)
+    except (api.TwirpError, ClientError, TimeoutError, OSError, ValueError) as exc:
+        await asyncio.to_thread(release, sid, key, gen, False)
+        raise HTTPException(503, "Could not dispatch interviewer. Resume to retry.") from exc
+    return {"generation": gen}
+
+
+def reserve(sid, key):
+    with DB.begin() as db:
+        a = candidate(db, sid, key)
+        if not a.consent_at:
+            raise HTTPException(403, "Consent required")
+        expire(db, a, now())
+        if a.status in TERMINAL:
+            raise HTTPException(409, "Session ended")
+        if a.status == "in_progress" and not a.state.get("joined"):
+            raise HTTPException(409, "Already connecting. Try again in 12 seconds.")
+        item = db.get(Interview, a.interview_id)
+        if not a.state and item.status != "open":
+            raise HTTPException(409, "Interview closed")
+        if not a.state:
+            a.state = dict(director.initial(item), rubric=item.rubric)
+        else:
+            event(db, a, "agent_restart" if a.status == "in_progress" else "reconnect")
+        a.state = dict(a.state, joined=False)
+        a.generation += 1
+        a.status = "in_progress"
+        a.heartbeat = now()
+        return a.room_name, a.generation
+
+
+def release(sid, key, gen, end):
+    with DB.begin() as db:
+        a = candidate(db, sid, key)
+        expire(db, a, now())
+        if a.generation == gen and a.status not in TERMINAL:
+            if end:
+                a.status = "completed"
+                event(db, a, "completed", reason="candidate ended")
+            else:
+                pause(db, a, "browser disconnected")
+        return {"status": a.status}
+
+
+@router.post("/sessions/{sid}/pause")
+def disconnect(sid: str, data: Generation, key: Annotated[str, Depends(bearer)]):
+    return release(sid, key, data.generation, False)
+
+
+@router.post("/sessions/{sid}/end")
+def end(sid: str, data: Generation, key: Annotated[str, Depends(bearer)]):
+    return release(sid, key, data.generation, True)

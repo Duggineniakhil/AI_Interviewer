@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Samvad · Interview</title>
+<style>
+body{max-width:720px;margin:7vh auto;padding:0 24px;background:#141713;color:#f6f3ee;font:17px/1.6 system-ui}h1{font:normal clamp(36px,7vw,58px) Georgia}small,#state{font:14px monospace;color:#a4d2ba}button,input{border-radius:5px;padding:12px 16px;font:inherit;margin:8px 8px 14px 0}button{cursor:pointer;color:inherit;background:none;border:1px solid #acc3b2}button:disabled{opacity:.45}button.primary{background:#b6dfc7;color:#141713}input:not([type=checkbox]){display:block;width:90%}#log{border-top:1px solid #66746c;margin-top:28px;white-space:pre-wrap}#log p{overflow-wrap:anywhere}.agent{color:#b6dfc7}
+</style>
+<small>SAMVAD / VOICE INTERVIEW</small>
+<h1 id="title">Interview</h1><p id="intro"></p>
+<form id="entry" hidden>
+<label>Full name<input name="name" required autocomplete="name"></label>
+<label>Email<input type="email" name="email" required autocomplete="email"></label>
+<label><input type="checkbox" required> <span id="consent"></span> I agree.</label>
+<p><button class="primary">Continue</button></p></form>
+<section id="room" hidden>
+<p>Use headphones. Pause to disconnect and return within three minutes on this browser. Ending is permanent.</p>
+<button id="check">Check microphone locally</button><meter id="level" aria-label="Microphone level"></meter><br>
+<button class="primary" id="join">Start interview</button><button id="pause" disabled>Pause</button><button id="end" disabled>End interview</button>
+<button id="audio" hidden>Enable sound</button>
+</section>
+<p id="state" role="status">Loading…</p><div id="log" aria-live="polite"></div>
+<script src="https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.min.js"></script>
+<script>
+const $=id=>document.getElementById(id), slug=location.pathname.split('/').pop(), key='samvad:'+slug;
+let auth=JSON.parse(localStorage.getItem(key)), room, mic, generation, poll, recovering=false, busy=false;
+const message=text=>$('state').textContent=text;
+async function api(path,body,keepalive=false){
+ const r=await fetch('/api/'+path,{method:body?'POST':'GET',keepalive,headers:{'Content-Type':'application/json',Authorization:'Bearer '+(auth?.token||'')},body:JSON.stringify(body)});
+ if(!r.ok){const err=(await r.json()).detail;throw Error(typeof err==='string'?err:'Please check your information.')}
+ return r.json();
+}
+const call=(action='',body,keepalive)=>api('sessions/'+auth.id+action,body,keepalive);
+function finish(status){
+ $('entry').hidden=$('room').hidden=true;
+ message(status==='completed'?'Thank you. Your interview is complete.':'The three-minute resume window has expired.');
+}
+function terminal(status){return ['completed','abandoned'].includes(status)}
+function controls(active){
+ $('check').disabled=$('join').disabled=active||busy;
+ $('end').disabled=$('pause').disabled=!active||busy;
+}
+async function init(){
+ if(auth){
+  const s=await call();
+  if(terminal(s.status))return finish(s.status);
+  if(s.consented){
+   $('title').textContent=auth.title;$('room').hidden=false;
+   $('join').textContent=s.status==='invited'?'Start interview':'Resume interview';
+   message('Ready');return;
+  }
+ }
+ const info=await api('public/'+slug);
+ $('title').textContent=info.title;$('intro').textContent=info.duration_min+' minutes · Voice only';
+ $('consent').textContent=info.consent;$('entry').hidden=false;message('');
+ $('entry').onsubmit=async e=>{
+  e.preventDefault();const button=e.submitter;button.disabled=true;
+  try{
+   if(!auth){
+    auth=await api('public/'+slug+'/sessions',Object.fromEntries(new FormData(e.target)));
+    auth.title=info.title;localStorage.setItem(key,JSON.stringify(auth));
+   }
+   await call('/consent',{accepted:true,version:info.version});
+   $('entry').hidden=true;await init();
+  }catch(e){message(e.message)}finally{button.disabled=false}
+ };
+}
+$('check').onclick=async()=>{
+ busy=true;controls(false);let stream,ctx;
+ try{
+  ctx=new AudioContext();await ctx.resume();
+  stream=await navigator.mediaDevices.getUserMedia({audio:true});
+  const meter=ctx.createAnalyser();ctx.createMediaStreamSource(stream).connect(meter);
+  const buf=new Float32Array(meter.fftSize);let peak=0;
+  message('Speak for five seconds. This check stays on your device.');
+  const until=performance.now()+5000;
+  while(performance.now()<until){
+   meter.getFloatTimeDomainData(buf);$('level').value=Math.min(1,4*Math.max(...buf.map(Math.abs)));
+   peak=Math.max(peak,$('level').value);await new Promise(resolve=>setTimeout(resolve,50));
+  }
+  message(peak>.04?'Audio detected. Microphone off.':'Low signal. Check your input device.');
+ }catch(e){message(e.message)}finally{
+  stream?.getTracks().forEach(t=>t.stop());ctx?.close();$('level').value=0;busy=false;controls(false);
+ }
+};
+function reset(){
+ clearInterval(poll);mic?.stop();mic=null;generation=null;room=null;
+ document.querySelectorAll('audio').forEach(a=>a.remove());
+ $('audio').hidden=true;busy=false;controls(false);$('join').textContent='Resume interview';
+}
+async function leave(end=false){
+ const r=room,gen=generation;busy=true;controls(false);clearInterval(poll);mic?.stop();
+ try{
+  const res=gen?await call(end?'/end':'/pause',{generation:gen},true):{};
+  if(terminal(res.status))finish(res.status);
+  else message('Disconnected. Resume within three minutes.');
+ }catch(e){message('Could not confirm session status. Reload to check.')}
+ finally{reset();await r?.disconnect()}
+}
+$('pause').onclick=()=>leave();
+$('end').onclick=()=>{if(confirm('End the interview permanently?'))leave(true)};
+window.addEventListener('pagehide',()=>{if(room&&!busy)leave()});
+async function monitor(r){
+ if(r!==room||busy||recovering)return;
+ recovering=true;
+ try{
+  const s=await call();if(r!==room||busy)return;
+  if(terminal(s.status)){finish(s.status);reset();await r.disconnect()}
+  else if(s.status==='interrupted'){
+   message('Reconnecting the interviewer…');
+   if(r.retried){await leave();return}
+   r.retried=true;
+   const result=await call('/dispatch',{});
+   if(r===room)generation=result.generation;
+  }
+ }catch(e){message(e.message)}finally{recovering=false}
+}
+$('join').onclick=async()=>{
+ busy=true;controls(false);message('Connecting…');
+ try{
+  const {Room,RoomEvent,Track,createLocalAudioTrack}=LivekitClient;
+  mic=await createLocalAudioTrack({echoCancellation:true,noiseSuppression:true});
+  const {url,token}=await call('/token',{});
+  const r=room=new Room();
+  r.on(RoomEvent.TrackSubscribed,t=>{if(r===room&&t.kind===Track.Kind.Audio)document.body.appendChild(t.attach())});
+  r.on(RoomEvent.TrackUnsubscribed,t=>t.detach().forEach(el=>el.remove()));
+  r.on(RoomEvent.AudioPlaybackStatusChanged,()=>{$('audio').hidden=r.canPlaybackAudio});
+  $('audio').onclick=()=>r.startAudio();
+  r.on(RoomEvent.Reconnecting,()=>message('Reconnecting…'));
+  r.on(RoomEvent.Reconnected,()=>message('Connected'));
+  r.on(RoomEvent.Disconnected,()=>{if(r===room&&!busy)leave()});
+  r.on(RoomEvent.ParticipantAttributesChanged,attrs=>{
+   if(attrs['lk.agent.state']) message('Interviewer · '+attrs['lk.agent.state']);
+  });
+  r.registerTextStreamHandler('lk.transcription',async(reader,who)=>{
+   const text=await reader.readAll();
+   if(r!==room||!text.trim()||reader.info.attributes?.['lk.transcription_final']==='false')return;
+   const p=document.createElement('p'), agent=who.identity!==r.localParticipant.identity;
+   p.className=agent?'agent':'user';p.textContent=(agent?'Interviewer · ':'You · ')+text;
+   $('log').prepend(p);
+  });
+  await r.connect(url,token);await r.localParticipant.publishTrack(mic);
+  generation=(await call('/dispatch',{})).generation;
+  busy=false;controls(true);message('Waiting for the interviewer…');
+  poll=setInterval(()=>monitor(r),3000);
+ }catch(e){const r=room;reset();await r?.disconnect();message(e.message)}
+};
+init().catch(e=>message(e.message));
+</script></html>

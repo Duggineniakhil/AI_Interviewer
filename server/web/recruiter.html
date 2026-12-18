@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Samvad · Interviews</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:36px 6%;max-width:1140px;color:#161913;background:#f6f3ee;font:16px/1.55 system-ui}header,nav{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header{border-bottom:1px solid #bcbeb7;padding-bottom:18px}strong,h1,h2{font:normal 34px Georgia;margin:.6em 0}h1{font-size:clamp(38px,6vw,62px)}h2{font-size:28px}small{font:12px monospace;letter-spacing:.09em;text-transform:uppercase}button,a{font:inherit;color:#1f4d3a;cursor:pointer}button{border:1px solid #1f4d3a;padding:9px 15px;border-radius:6px;background:transparent}button.primary,button:hover{background:#1f4d3a;color:white}input,textarea,select{display:block;width:100%;padding:10px;margin:5px 0 18px;font:inherit;border:1px solid #c4c4ba;border-radius:4px;background:#fffdfa}textarea{min-height:100px}form,article{max-width:720px}#auth{max-width:400px}article{border-top:1px solid #ccc;padding:16px 0}#notice{color:#8c421b}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}label{font-weight:500}fieldset{border:1px solid #bbb;margin:18px 0;padding:18px}input[type=checkbox]{display:inline;width:auto}button:disabled{opacity:.5}
+</style>
+<header><strong>Samvad</strong><small>Recruiter workspace</small><button id="out" hidden>Sign out</button></header>
+<p role="status" id="notice"></p>
+<form id="auth"><h1>Welcome</h1>
+<label>Email<input name="email" type="email" required></label>
+<label>Password<input name="password" type="password" required minlength="10" placeholder="At least 10 characters"></label>
+<nav><button class="primary">Sign in</button><button value="new">Create account</button></nav></form>
+<main hidden id="desk">
+<nav><h1>Interviews</h1><button class="primary" id="create">New interview</button></nav>
+<div id="roles"></div><div id="details"></div>
+<form id="edit" hidden>
+<h2>Interview setup</h2>
+<label>Role<input name="title" required></label><label>Job description<textarea name="job_description" required></textarea></label>
+<label>Minutes<input name="duration_min" type="number" value="12" min="2" max="30" required></label>
+<label>Accept new candidates<select name="status"><option value="open">Yes</option><option value="closed">No</option></select></label>
+<h2>Competencies</h2><p>Weights divide the available time. One question per competency is chosen for each candidate.</p>
+<div id="topics"></div>
+<nav><button type="button" id="add">Add competency</button><button class="primary">Save interview</button></nav>
+</form></main>
+<template id="topic"><fieldset>
+<label>Name<input required></label><label>Weight<input type="number" min="1" max="100" required></label>
+<label><input type="checkbox"> Required competency</label>
+<label>Questions, one per line<textarea required></textarea></label>
+<label>Scoring anchors, one per line from 1 to 4<textarea required rows="4"></textarea></label>
+<button type="button">Remove</button></fieldset></template>
+<script>
+const $=id=>document.getElementById(id), auth=$('auth'), edit=$('edit'), topics=$('topics');
+let token=sessionStorage.recruiter, editing='';
+const lines=value=>value.split('\n').map(x=>x.trim()).filter(Boolean);
+function node(parent,tag,text,click){
+ const el=document.createElement(tag); el.textContent=text;
+ if(click) el.onclick=click; parent.append(el); return el;
+}
+async function api(path,body,method=body?'POST':'GET'){
+ $('notice').textContent='';
+ const r=await fetch('/api/'+path,{method,headers:{'Content-Type':'application/json',Authorization:'Bearer '+(token||'')},body:JSON.stringify(body)});
+ const data=await r.json();
+ if(!r.ok){
+  if(r.status===401) signout();
+  throw Error(Array.isArray(data.detail)?data.detail.map(x=>x.loc.slice(1).join(' ')+': '+x.msg).join(' · '):data.detail);
+ }
+ return data;
+}
+window.onunhandledrejection=e=>{$('notice').textContent=e.reason.message;scrollTo(0,0)};
+function signout(){sessionStorage.removeItem('recruiter');token='';$('desk').hidden=$('out').hidden=true;auth.hidden=false;$('details').replaceChildren();edit.hidden=true}
+$('out').onclick=async()=>{await api('logout',{});signout()};
+auth.onsubmit=async e=>{
+ e.preventDefault();const body=Object.fromEntries(new FormData(auth));
+ if(e.submitter.value==='new')await api('register',body);
+ sessionStorage.recruiter=token=(await api('login',body)).token;auth.reset();list();
+};
+async function list(){
+ const rows=await api('interviews');auth.hidden=true;$('desk').hidden=$('out').hidden=false;
+ $('roles').replaceChildren();
+ if(!rows.length)node($('roles'),'p','Create your first interview to get a candidate link.');
+ for(const r of rows){
+  const row=node($('roles'),'article','');const nav=node(row,'nav','');
+  node(nav,'button',r.title,()=>detail(r.id));node(nav,'small',r.duration_min+' min · '+r.status);
+ }
+}
+async function detail(id){
+ const r=await api('interviews/'+id), box=$('details');box.replaceChildren();edit.hidden=true;
+ node(box,'h2',r.title);const nav=node(box,'nav','');
+ node(nav,'button','Edit interview',()=>setup(r));
+ if(r.status==='open'){
+  const link=location.origin+r.share_path;
+  const a=node(nav,'a','Open candidate link');a.href=link;a.target='_blank';a.rel='noopener';
+  node(nav,'button','Copy link',async e=>{const b=e.target;await navigator.clipboard.writeText(link);b.textContent='Copied'});
+ }
+ node(box,'h2','Candidates');node(box,'button','Refresh',()=>detail(id));
+ for(const c of r.candidates){
+  const row=node(box,'article',c.name+' · '+c.email+' · '+c.status+' ');
+  node(row,'button','Transcript',async()=>{
+   const data=await api('sessions/'+c.id+'/transcript');
+   const pre=row.querySelector('pre')||node(row,'pre','');
+   pre.textContent=data.turns.map(t=>Math.floor(t.started_ms/1000)+'s  '+t.speaker+' · '+t.text+(t.interrupted?' [interrupted]':'')).join('\n\n')||'No turns yet.';
+  });
+ }
+}
+function add(t={}){
+ const fs=$('topic').content.firstElementChild.cloneNode(true);
+ fs.dataset.id=t.id||crypto.randomUUID();const [name,weight,must,questions,anchors]=fs.querySelectorAll('input,textarea');
+ name.value=t.name||'';weight.value=t.weight||1;must.checked=!!t.must_have;
+ questions.value=(t.questions||[]).join('\n');
+ anchors.value=(t.anchors||['Names a concept','Explains how it works','Describes a personal example','Explains trade-offs and results']).join('\n');
+ fs.querySelector('button').onclick=()=>fs.remove();topics.append(fs);
+}
+function setup(r){
+ $('details').replaceChildren();editing=r?.id||'';edit.reset();topics.replaceChildren();
+ if(r)for(const k of ['title','job_description','duration_min','status'])edit.elements[k].value=r[k];
+ (r?.rubric||[{}]).forEach(add);edit.hidden=false;edit.scrollIntoView();
+}
+$('create').onclick=()=>setup();$('add').onclick=()=>add();
+edit.onsubmit=async e=>{
+ e.preventDefault();const body=Object.fromEntries(new FormData(edit));
+ body.rubric=[...topics.children].map(fs=>{
+  const [name,weight,must,q,a]=fs.querySelectorAll('input,textarea');
+  return {id:fs.dataset.id,name:name.value,weight:+weight.value,must_have:must.checked,questions:lines(q.value),anchors:lines(a.value)};
+ });
+ const r=await api('interviews'+(editing?'/'+editing:''),body,editing?'PUT':'POST');
+ await list();await detail(r.id);scrollTo(0,0);
+};
+if(token)list();
+</script></html>
