@@ -11,6 +11,15 @@ from recordings import begin_recording, playback
 
 
 class Reports(IsolatedAsyncioTestCase):
+    def test_integrity_requires_exact_quotes_and_distinct_turns(self):
+        from evaluation import review_notes
+        turns = [{"id":"a","text":"I did all the tests."},{"id":"b","text":"I did no testing."}]
+        a,b = [{"turn_id":t["id"],"quote":t["text"]} for t in turns]
+        valid = {"review":"contradiction","quotes":[a,b]}
+        fake = dict(a,quote="An invented quote")
+        self.assertEqual(review_notes([valid, dict(valid,quotes=[a,a]), dict(valid,quotes=[a,fake])],turns),
+                         [{"kind":"contradiction","quotes":[a,b]}])
+
     async def test_interviewer_review_is_separate_from_evidence(self):
         from evaluation import interviewer_checks
 

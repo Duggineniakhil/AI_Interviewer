@@ -116,7 +116,7 @@ def checkpoint(
             if confidence is not None and 0 < confidence < 0.65:
                 event(db, a, "stt_low_confidence", seq=a.seq)
             if director.INJECTION.search(text):
-                event(db, a, "instruction_attempt")
+                event(db, a, "instruction_attempt", seq=a.seq)
             s = dict(s, pending=text)
         elif action == "decide" and "pending" in s:
             s = s.copy()

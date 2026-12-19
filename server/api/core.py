@@ -18,7 +18,7 @@ from pydantic import (
     ValidationError,
     model_validator,
 )
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
 
 import director
@@ -109,6 +109,15 @@ class Consent(Input):
 
 class Generation(Input):
     generation: int = Field(ge=1)
+
+
+class Departure(Generation):
+    event_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
+
+
+def integrity(a):
+    count = len(a.state.get("departures", []))
+    return {"departures": count, "suspicion": count >= 4}
 
 
 class DecisionInput(Input):
@@ -243,7 +252,15 @@ async def draft_rubric(data: DraftInput, _: Annotated[str, Depends(owner)]):
 @router.get("/interviews")
 def interviews(user: Annotated[str, Depends(owner)]):
     with DB() as db:
-        return [view(i) for i in db.scalars(select(Interview).filter_by(recruiter_id=user))]
+        counts = dict(db.execute(
+            select(Attempt.interview_id, func.count())
+            .join(Interview, Interview.id == Attempt.interview_id)
+            .join(Event, Event.session_id == Attempt.id)
+            .where(Interview.recruiter_id == user, Event.type == "integrity_stop")
+            .group_by(Attempt.interview_id)
+        ).all())
+        return [dict(view(i), flagged=counts.get(i.id, 0))
+                for i in db.scalars(select(Interview).filter_by(recruiter_id=user))]
 
 
 @router.put("/interviews/{rid}")
@@ -257,6 +274,7 @@ def update(rid: str, data: Role, user: Annotated[str, Depends(owner)]):
 
 def summary(a):
     return {
+        **integrity(a),
         "id": a.id,
         "name": a.candidate_name,
         "email": a.candidate_email,
@@ -361,6 +379,7 @@ def status(sid: str, key: Annotated[str, Depends(bearer)]):
         return {
             "status": a.status,
             "consented": bool(a.consent_at),
+            **integrity(a),
             "elapsed_active_ms": a.elapsed_active_ms,
             "duration_min": duration // 60000
             if duration
@@ -474,16 +493,27 @@ def end(sid: str, data: Generation, key: Annotated[str, Depends(bearer)]):
 
 
 @router.post("/sessions/{sid}/tab-blur")
-def tab_blur(sid: str, data: Generation, key: Annotated[str, Depends(bearer)]):
+def tab_blur(sid: str, data: Departure, key: Annotated[str, Depends(bearer)]):
     with DB.begin() as db:
-        attempt = candidate(db, sid, key)
-        if attempt.generation == data.generation and attempt.status == "in_progress":
-            previous = db.scalar(
-                select(Event.id).filter_by(session_id=sid, type="tab_blur").limit(1)
-            )
-            if not previous:
-                event(db, attempt, "tab_blur")
-    return {"received": True}
+        a = candidate(db, sid, key)  # Row lock serializes simultaneous notifications.
+        at = now()
+        expire(db, a, at)
+        seen = a.state.get("departures", [])
+        elapsed = a.elapsed_active_ms + max(0, at - (a.heartbeat or at))
+        if (a.generation == data.generation and a.status == "in_progress"
+                and a.state.get("joined") and a.state["stage"] != "closed"
+                and elapsed < a.state["total"] and data.event_id not in seen):
+            a.state = dict(a.state, departures=[*seen, data.event_id])
+            count = len(seen) + 1
+            event(db, a, "tab_blur", number=count, elapsed_ms=elapsed, generation=a.generation)
+            if count == 4:
+                a.elapsed_active_ms = elapsed
+                a.heartbeat = at
+                a.status = "completed"
+                event(db, a, "integrity_stop", elapsed_ms=elapsed)
+                event(db, a, "completed", reason="fourth tab departure")
+                enqueue(db, sid)
+        return {"status": a.status, **integrity(a)}
 
 
 def owned_attempt(db, sid, user, *, lock=False):

@@ -8,15 +8,29 @@ import { api, errorText, terminal, type Role, type RoleDetail, type Topic } from
 import { Notice, Status } from "@/components/chrome";
 import { Workspace } from "@/components/workspace";
 
-function useResource<T>(path: string | undefined, token: string) {
+function useResource<T>(path: string | undefined, token: string, monitor=false) {
   const [value, setValue] = useState<T>();
   const [error, setError] = useState("");
   useEffect(() => {
     if (!path) return;
     let current = true;
-    api<T>(path, {token}).then(data => { if (current) setValue(data); }, err => { if (current) setError(errorText(err)); });
-    return () => { current = false; };
-  }, [path, token]);
+    let pending=false;
+    const load=async()=>{
+      if (pending) return;
+      pending=true;
+      try {
+        const data=await api<T>(path,{token});
+        if (current) { setValue(data); setError(""); }
+      } catch(err) { if (current) setError(errorText(err)); }
+      finally { pending=false; }
+    };
+    void load();
+    if (!monitor) return ()=>{current=false;};
+    const refresh=()=>{if (!document.hidden) void load();};
+    const timer=setInterval(refresh,15000);
+    document.addEventListener("visibilitychange",refresh);
+    return () => { current=false; clearInterval(timer); document.removeEventListener("visibilitychange",refresh); };
+  }, [path, token, monitor]);
   return {value, error};
 }
 
@@ -25,7 +39,7 @@ export function Dashboard() {
 }
 
 function DashboardContent({token}: {token: string}) {
-  const {value, error} = useResource<Role[]>("interviews", token);
+  const {value, error} = useResource<Role[]>("interviews", token, true);
   const [query,setQuery]=useState("");
   const [filter,setFilter]=useState("all");
   const roles=value?.filter(item=>(filter==="all" || item.status===filter) &&
@@ -51,7 +65,9 @@ function DashboardContent({token}: {token: string}) {
       <div className="role-list">
         {roles.map((item,index) => <Link href={"/interviews/" + item.id} className="role-row" key={item.id} style={{animationDelay:Math.min(index,6)*45+"ms"}}>
           <span className="role-icon" aria-hidden="true"><i/><i/><i/><i/><i/></span>
-          <div><h2>{item.title}</h2><p>{item.duration_min} min · Voice interview</p></div><Status value={item.status}/><span className="role-arrow" aria-hidden="true">→</span></Link>)}
+          <div><h2>{item.title}</h2><p>{item.duration_min} min · Voice interview</p>
+            {!!item.flagged && <span className="integrity-tag">Suspicion detected · {item.flagged} for review</span>}
+          </div><Status value={item.status}/><span className="role-arrow" aria-hidden="true">→</span></Link>)}
       </div>
     </>}
   </>;
@@ -62,7 +78,7 @@ export function InterviewDetails({id}: {id: string}) {
 }
 
 function Details({id, token}: {id: string; token: string}) {
-  const {value: role, error} = useResource<RoleDetail>("interviews/" + id, token);
+  const {value: role, error} = useResource<RoleDetail>("interviews/" + id, token, true);
   const [copied, setCopied] = useState("");
   const [search, setSearch] = useState("");
   if (!role) return <Notice>{error || "Loading interview…"}</Notice>;
@@ -73,11 +89,14 @@ function Details({id, token}: {id: string; token: string}) {
   }
   return <>
     <Link className="back" href="/dashboard">← All interviews</Link>
+    <Notice>{error}</Notice>
     <div className="page-heading"><div><p className="eyebrow kicker">{role.duration_min}-minute voice interview</p><h1>{role.title}</h1></div><Link className="button outline" href={"/interviews/" + id + "/edit"}>Edit interview</Link></div>
     {role.status === "open" && <section className="share"><div><h2>Candidate link</h2><p>Share this link to invite a candidate.</p></div><div className="actions"><Link className="button outline" href={role.share_path} target="_blank">Open link</Link><button className="button primary" onClick={() => copy(role.share_path)}>Copy link</button></div><Notice>{copied}</Notice></section>}
     <div className="section-head"><h2>Candidates <small>{role.candidates.length}</small></h2>{role.candidates.length > 0 && <input aria-label="Search candidates" placeholder="Search candidates" value={search} onChange={e => setSearch(e.target.value)}/>}</div>
     {!candidates.length ? <p className="empty">{search ? "No candidates match your search." : "Candidates appear here after registering."}</p> :
-      <div className="table-scroll people"><table><thead><tr><th>Candidate</th><th>Status</th><th>Review</th></tr></thead><tbody>{candidates.map(c => <tr key={c.id}><td><strong>{c.name}</strong><br/><span className="subtle">{c.email}</span></td><td><Status value={c.status}/></td><td><Link className="text-link" href={"/sessions/" + c.id}>{terminal(c.status) ? "Evaluation report" : "Transcript"}</Link></td></tr>)}</tbody></table></div>}
+      <div className="table-scroll people"><table><thead><tr><th>Candidate</th><th>Status</th><th>Review</th></tr></thead><tbody>{candidates.map(c => <tr key={c.id}><td><strong>{c.name}</strong><br/><span className="subtle">{c.email}</span>
+        {c.suspicion ? <div><span className="integrity-tag">Suspicion detected · Review required</span></div> : c.departures>0 && <div className="subtle">Tab warnings · {c.departures}/3</div>}
+      </td><td><Status value={c.status}/></td><td><Link className="text-link" href={"/sessions/" + c.id}>{terminal(c.status) ? "Evaluation report" : "Transcript"}</Link></td></tr>)}</tbody></table></div>}
   </>;
 }
 

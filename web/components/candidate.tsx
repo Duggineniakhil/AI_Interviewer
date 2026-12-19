@@ -6,10 +6,11 @@ import { useEffect, useRef, useState } from "react";
 import { api, clock, errorText, terminal, type SessionStatus } from "@/lib/api";
 import { Notice, VoicePhoto, Wordmark } from "@/components/chrome";
 import { VoiceRoom } from "@/components/room";
+import { tabRule } from "@/lib/visibility";
 
 export type Invitation = {title: string; duration_min: number; consent: string; version: string; recording_available: boolean};
 export type CandidateAuth = {id: string; token: string; title: string; duration_min?: number};
-export type CandidateState = {status: SessionStatus; consented: boolean; elapsed_active_ms: number; duration_min?: number; section?: number | null; sections?: number};
+export type CandidateState = {status: SessionStatus; consented: boolean; elapsed_active_ms: number; duration_min?: number; section?: number | null; sections?: number; departures:number; suspicion:boolean};
 
 function stored(slug:string): CandidateAuth | null {
   try {return JSON.parse(localStorage.getItem("viva:"+slug)||"null");} catch {return null;}
@@ -78,9 +79,10 @@ export function CandidateFlow({slug,stage}: {slug:string; stage:string}) {
           {["Details","Consent","Microphone","Room"].map((name,i)=><li key={name} aria-current={i===step?"step":undefined} data-reached={i<=step}>{name}</li>)}
         </ol>}
         {stage!=="entry" && auth && <p className="role-name">{auth.title}</p>}
-        <h1>{stage==="done" ? state?.status==="abandoned"?"Session expired.":"Thank you." : stage==="check"?"Check your microphone.":stage==="consent"?"Before you begin.":invite?.title||auth?.title||"Interview"}</h1>
+        <h1>{stage==="done" ? state?.suspicion?"Interview ended.":state?.status==="abandoned"?"Session expired.":"Thank you." : stage==="check"?"Check your microphone.":stage==="consent"?"Before you begin.":invite?.title||auth?.title||"Interview"}</h1>
         <p className="lead">{stage==="done" ? state?.status==="abandoned" ? "The three-minute resume window has expired." : "Your interview is complete. The recruiter can review your transcript." : stage==="check" ? "Use headphones if you can. This check stays on your device." : stage==="consent" ? "Read how your interview data will be used before entering the room." : invite ? invite.duration_min+" minutes · Voice only" : ""}</p>
       <div className="stack">
+        {stage==="done" && state?.suspicion && <p className="notice" role="alert">The interview tab was hidden four times. This session was flagged for review. Please contact the recruiter if there was a technical issue.</p>}
         <Notice>{error || (!ready ? "Loading interview…" : "")}</Notice>
         {ready && stage==="entry" && <form className="paper stack" onSubmit={submit}>
           <label>Full name<input name="name" autoComplete="name" required maxLength={500}/></label><label>Email<input name="email" autoComplete="email" type="email" required/></label>
@@ -88,6 +90,7 @@ export function CandidateFlow({slug,stage}: {slug:string; stage:string}) {
         </form>}
         {ready && stage==="consent" && invite && <form className="paper stack" onSubmit={submit}>
           <p>{invite.consent}</p>
+          <p className="notice">{tabRule}</p>
           <label className="check"><input type="checkbox" required/>I agree to the AI interview and transcript processing.</label>
           {invite.recording_available && <label className="check"><input name="record" type="checkbox"/>I also agree to audio recording for recruiter playback.</label>}
           <button className="button primary" disabled={busy}>Continue to microphone check</button>

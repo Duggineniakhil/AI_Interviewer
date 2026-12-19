@@ -6,8 +6,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, clock, errorText, terminal } from "@/lib/api";
 import type { CandidateAuth, CandidateState } from "@/components/candidate";
+import { departure, tabRule } from "@/lib/visibility";
 
-type Connection = { room: Room; mic: LocalAudioTrack; generation?: number; retries: number; blur: boolean };
+type Connection = { room: Room; mic: LocalAudioTrack; generation?: number; retries: number; hidden: boolean; recovering:boolean; release?:()=>void };
 type Speaker = {agent:boolean; text:string};
 const bars=[.45,.8,1,.65,.9,.5];
 
@@ -27,6 +28,7 @@ export function VoiceRoom({auth,initial,path}: {auth:CandidateAuth; initial:Cand
   const [sections,setSections]=useState(initial.sections);
   const [confirmEnd,setConfirmEnd]=useState(false);
   const [error,setError]=useState("");
+  const [warnings,setWarnings]=useState(initial.departures || 0);
   const reduced=useReducedMotion();
   const total=(initial.duration_min||auth.duration_min||12)*60_000;
 
@@ -38,6 +40,7 @@ export function VoiceRoom({auth,initial,path}: {auth:CandidateAuth; initial:Cand
     const current=connection.current;
     if (!current) return;
     connection.current=null;
+    current.release?.();
     current.mic.stop();
     void current.room.disconnect();
     if (navigation) {
@@ -58,9 +61,25 @@ export function VoiceRoom({auth,initial,path}: {auth:CandidateAuth; initial:Cand
     const unload=()=>void disconnect(false,true);
     const visibility=()=>{
       const current=connection.current;
-      if (!document.hidden || !current?.generation || current.blur) return;
-      current.blur=true;
-      void call("/tab-blur",{generation:current.generation},true).catch(()=>{current.blur=false;});
+      if (!current || !departure(current,document.hidden,
+        navigator.onLine && current.room.state==="connected",
+        Array.from(current.room.remoteParticipants.values()).some(p=>p.isAgent))) return;
+      const generation=current.generation;
+      const body={generation,event_id:crypto.randomUUID()};
+      async function report(retry:boolean) {
+        try {
+          const result=await call<Pick<CandidateState,"status"|"departures">>("/tab-blur",body,true);
+          if (connection.current!==current || current?.generation!==generation) return;
+          if (terminal(result.status)) {
+            await disconnect(false,true);
+            router.replace(path+"/done");
+          } else setWarnings(n=>Math.max(n,result.departures));
+        } catch {
+          if (retry && current && current===connection.current && current.generation===generation &&
+              !current.recovering && navigator.onLine && current.room.state==="connected") void report(false);
+        }
+      }
+      void report(true);
     };
     window.addEventListener("pagehide",unload);
     document.addEventListener("visibilitychange",visibility);
@@ -69,7 +88,7 @@ export function VoiceRoom({auth,initial,path}: {auth:CandidateAuth; initial:Cand
       window.removeEventListener("pagehide",unload);
       document.removeEventListener("visibilitychange",visibility);
     };
-  },[call,disconnect]);
+  },[call,disconnect,path,router]);
 
   useEffect(() => {
     if (!active) return;
@@ -82,12 +101,14 @@ export function VoiceRoom({auth,initial,path}: {auth:CandidateAuth; initial:Cand
         const snapshot=await call<CandidateState>();
         if (current!==connection.current) return;
         setElapsed(snapshot.elapsed_active_ms);
+        setWarnings(n=>Math.max(n,snapshot.departures||0));
         setSection(snapshot.section);setSections(snapshot.sections);
         if (terminal(snapshot.status)) {await disconnect(false,true);router.replace(path+"/done");}
         else if (snapshot.status==="interrupted") {
+          current.recovering=true;
           if (current.retries++) {await disconnect(false);return;}
           setStatus("Restoring the interviewer…");
-          try {current.generation=(await call<{generation:number}>("/dispatch",{})).generation;}
+          try {current.generation=(await call<{generation:number}>("/dispatch",{})).generation;current.recovering=false;}
           catch(err) {await disconnect(false);setError(errorText(err));}
         }
       } catch(err) {if (current===connection.current) setError(errorText(err));}
@@ -100,20 +121,35 @@ export function VoiceRoom({auth,initial,path}: {auth:CandidateAuth; initial:Cand
 
   async function join() {
     if (starting.current || connection.current) return;
+    if (!navigator.locks) return connect();
+    await navigator.locks.request("viva-room-"+auth.id,{ifAvailable:true},async lock=>{
+      if (!lock) return setError("This interview is already open in another tab. Return to that tab to continue.");
+      if (!alive.current) return;
+      await connect();
+      const current=connection.current;
+      if (current) await new Promise<void>(resolve=>{current.release=resolve;});
+    });
+  }
+
+  async function connect() {
     starting.current=true;setBusy(true);setError("");setStatus("Connecting…");
     let current:Connection|undefined;
     try {
       const mic=await createLocalAudioTrack({echoCancellation:true,noiseSuppression:true});
-      if (!alive.current) {mic.stop();return;}
+      if (!alive.current || document.hidden) {
+        mic.stop();
+        if (alive.current) setStatus("Return to this tab and start again.");
+        return;
+      }
       const room=new Room();
-      current={room,mic,retries:0,blur:false};
+      current={room,mic,retries:0,hidden:document.hidden,recovering:false};
       connection.current=current;
       const valid=()=>connection.current===current;
       room.on(RoomEvent.TrackSubscribed,track=>{if(valid() && track.kind===Track.Kind.Audio) container.current?.append(track.attach());});
       room.on(RoomEvent.TrackUnsubscribed,track=>track.detach().forEach(el=>el.remove()));
       room.on(RoomEvent.AudioPlaybackStatusChanged,()=>{if(valid())setAudioBlocked(!room.canPlaybackAudio);});
-      room.on(RoomEvent.Reconnecting,()=>{if(valid())setStatus("Reconnecting…");});
-      room.on(RoomEvent.Reconnected,()=>{if(valid())setStatus("Connected");});
+      room.on(RoomEvent.Reconnecting,()=>{if(valid()){current!.recovering=true;setStatus("Reconnecting…");}});
+      room.on(RoomEvent.Reconnected,()=>{if(valid()){current!.recovering=false;setStatus("Connected");}});
       room.on(RoomEvent.Disconnected,()=>{if(valid())void disconnect(false);});
       room.on(RoomEvent.ActiveSpeakersChanged,list=>{
         if (valid()) setSpeakers({
@@ -139,6 +175,7 @@ export function VoiceRoom({auth,initial,path}: {auth:CandidateAuth; initial:Cand
       if(!valid()){void room.disconnect();return;}
       await room.localParticipant.publishTrack(mic);
       if(!valid())return;
+      if(document.hidden) throw new Error("Keep this tab visible while connecting.");
       current.generation=(await call<{generation:number}>("/dispatch",{})).generation;
       if(!valid()) {
         void call("/pause",{generation:current.generation},true).catch(()=>{});
@@ -181,6 +218,11 @@ export function VoiceRoom({auth,initial,path}: {auth:CandidateAuth; initial:Cand
       <h1 className={active?"room-question":undefined} key={active?caption:"ready"}>{active ? caption || "Your interviewer will speak first." : "Your interview room"}</h1>
       {active && <p className="subtle">Say “repeat” to hear the current question again.</p>}
       {!active && <p className="subtle">Audio is shared only after you start. Use Pause to resume within three minutes.</p>}
+      {!active && <p className="tab-rule">{tabRule}</p>}
+      {warnings>0 && warnings<4 && <div key={warnings} className="tab-warning" role="alert">
+        <strong>Warning {warnings} of 3 · Interview tab hidden</strong>
+        <p>{warnings===3?"Leaving again will end your interview and flag it for review.":"Keep this tab visible. The fourth departure ends your interview."}</p>
+      </div>}
       {error && <p className="notice" role="alert">{error}</p>}
       <div className="actions room-actions">
         {!active && <button className="button primary" disabled={busy} onClick={join}>{busy?"Connecting…":initial.status==="invited"&&elapsed===0?"Start interview":"Resume interview"}</button>}

@@ -1,9 +1,9 @@
 export type SessionStatus = "invited" | "in_progress" | "interrupted" | "completed" | "abandoned";
-export type Candidate = { id: string; name: string; email: string; status: SessionStatus; elapsed_active_ms: number };
-export type Role = { id: string; title: string; duration_min: number; status: "open" | "closed"; share_path: string };
+export type Candidate = { id: string; name: string; email: string; status: SessionStatus; elapsed_active_ms: number; departures:number; suspicion:boolean };
+export type Role = { id: string; title: string; duration_min: number; status: "open" | "closed"; share_path: string; flagged?:number };
 export type Topic = { id: string; name: string; weight: number; must_have: boolean; anchors: string[]; questions: string[] };
 export type RoleDetail = Role & { job_description: string; rubric: Topic[]; candidates: Candidate[] };
-export type Turn = { id: string; speaker: string; text: string; kind: string; started_ms: number; captured_at_ms: number | null; interrupted: boolean };
+export type Turn = { id: string; seq:number; speaker: string; text: string; kind: string; started_ms: number; captured_at_ms: number | null; interrupted: boolean };
 export const terminal = (status: SessionStatus) => status === "completed" || status === "abandoned";
 
 export class ApiError extends Error {

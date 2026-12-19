@@ -64,7 +64,7 @@ def snapshot(sid):
             db.scalars(
                 select(Event).where(
                     Event.session_id == sid,
-                    Event.type.in_(["instruction_attempt", "tab_blur", "stt_low_confidence"]),
+                    Event.type.in_(["instruction_attempt", "tab_blur", "stt_low_confidence", "integrity_stop"]),
                 )
             )
         )
@@ -72,7 +72,7 @@ def snapshot(sid):
         uncertain = {e.payload.get("seq") for e in events if e.type == "stt_low_confidence"}
         if attempt.consent_text_version != "voice-v2":
             flags.add("evaluation_consent_unavailable")
-        partial = attempt.status == "abandoned" or attempt.state.get("stage") != "closed"
+        partial = "integrity_stop" in flags or attempt.status == "abandoned" or attempt.state.get("stage") != "closed"
         return {
             "name": attempt.candidate_name,
             "email": attempt.candidate_email,

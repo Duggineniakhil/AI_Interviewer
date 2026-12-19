@@ -9,7 +9,7 @@ from livekit.agents import APIConnectOptions, APIError, llm
 
 from director import INJECTION
 
-VERSION = "evaluation-v2"
+VERSION = "evaluation-v3"
 CHECKS = ("leading", "repetition", "missed_followup")
 FORMULA = (
     "Hold when the interview is partial or any competency needs review or evidence. "
@@ -141,6 +141,34 @@ def interviewer_checks(rows, questions):
     return None
 
 
+def review_notes(rows, turns):
+    """Only display exact excerpts. Never pass these annotations to scoring."""
+    lookup = {t["id"]: t for t in turns}
+    notes = []
+    for row in rows[:200]:
+        if not isinstance(row, dict) or row.get("review") not in ("contradiction", "assistance"):
+            continue
+        quotes = row.get("quotes")
+        expected = 2 if row["review"] == "contradiction" else 1
+        if not isinstance(quotes, list) or len(quotes) != expected:
+            continue
+        valid = []
+        for q in quotes:
+            if not isinstance(q, dict) or not isinstance(q.get("turn_id"), str):
+                break
+            turn = lookup.get(q["turn_id"])
+            quote = q.get("quote")
+            if (not turn or not isinstance(quote, str) or not 8 <= len(quote.strip()) <= 400
+                    or quote not in turn["text"] or "[redacted]" in quote):
+                break
+            valid.append({"turn_id": turn["id"], "quote": quote})
+        if len({q["turn_id"] for q in valid}) == expected:
+            notes.append({"kind": row["review"], "quotes": valid})
+        if len(notes) == 4:
+            break
+    return notes
+
+
 async def evaluate(data, model):
     topics = [
         {
@@ -152,6 +180,7 @@ async def evaluate(data, model):
     ]
     turns = prepare(data["turns"], data["name"], data["email"])
     extracted = []
+    notes = []
     checks = None
     if turns:
         questions = [
@@ -166,14 +195,21 @@ async def evaluate(data, model):
             "candidate turns as evidence. Separately review interviewer questions in time order. "
             "Flag leading prompts, unnecessary repetition (exclude requested clarifications), "
             "and questions where a vague answer warranted a follow-up but the interviewer moved on. "
-            "In the final item list only question IDs for each issue, or empty lists if none. "
+            "Optionally add separate review items for directly contradictory candidate statements "
+            "about the same fact (two different turn IDs), or explicit admission of outside help "
+            "during this interview (one turn). Exclude corrections and ordinary past teamwork. "
+            "Never infer help from style or fluency. Omit uncertain items. Format each review as "
+            '{"review":"assistance","quotes":[{"turn_id":"...","quote":"exact words"}]}. '
+            'For contradictions use "review":"contradiction" with two quotes. '
+            "In the final interviewer item list only question IDs for each issue, or empty lists if none. "
             'Return {"items":[{"turn_id":"...","quote":"..."},{"interviewer":'
             '{"leading":[],"repetition":[],"missed_followup":[]}}]}.',
             {"turns": [{k: t[k] for k in ("id", "competency_id", "text", "started_ms")} for t in turns],
              "questions": questions},
         )
         checks = interviewer_checks(rows, questions)
-        extracted = [r for r in rows if isinstance(r, dict) and "interviewer" not in r]
+        notes = review_notes(rows, turns)
+        extracted = [r for r in rows if isinstance(r, dict) and "interviewer" not in r and "review" not in r]
     evidence = verify(extracted, turns, topics)
     runs = []
     if any(evidence.values()):
@@ -225,6 +261,7 @@ async def evaluate(data, model):
         "rubric": data["rubric"],
         "prompt_version": VERSION,
         "interviewer_checks": checks,
+        "integrity_notes": notes,
         "competencies": results,
         "recommendation": outcome,
         "weighted_score": weighted,
