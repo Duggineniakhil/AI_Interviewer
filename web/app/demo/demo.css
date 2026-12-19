@@ -6,5 +6,5 @@
 .tour-film nav {display:grid;}
 .tour-film button {text-align:left;padding:13px 10px;display:flex;align-items:center;gap:16px;border-bottom:1px solid var(--line);font-size:15px;}
 .tour-film button span {color:var(--muted);font-size:13px;}
-.tour-film button[aria-current],.tour-film button:hover {color:var(--accent);background:var(--blush);}
+.tour-film button[aria-current],.tour-film button:hover {color:var(--ink);background:var(--blush);}
 @media(max-width:920px){.tour-film {grid-template-columns:minmax(0,1fr);gap:16px;}}

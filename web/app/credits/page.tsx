@@ -16,7 +16,6 @@ export default function Credits() {
       <p><a className="text-link" href="https://www.pexels.com/video/7661517/">Woman talking in a call</a> (video) on Pexels.</p>
       <p><a className="text-link" href="https://www.pexels.com/photo/12912109/">Woman talking on a video call</a> by Mizuno K on Pexels.</p>
       <p><a className="text-link" href="https://www.pexels.com/photo/6937857/">Man waving at his computer</a> on Pexels.</p>
-      <p><a className="text-link" href="https://www.pexels.com/photo/6937693/">Young man talking on a webcam at home</a> by Diva Plavalaguna on Pexels.</p>
       <p><a className="text-link" href="https://www.pexels.com/photo/4126695/">Woman with headphones waving</a> by Ketut Subiyanto on Pexels.</p>
       <p><a className="text-link" href="https://www.pexels.com/license/">Pexels license</a></p>
     </main>

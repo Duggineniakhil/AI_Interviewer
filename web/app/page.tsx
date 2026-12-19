@@ -76,7 +76,7 @@ export default function Home() {
             <dl>{promises.map(([title, text]) => <div key={title}><dt>{title}</dt><dd>{text}</dd></div>)}</dl>
           </div>
           <div className="candidates-photos">
-            <figure><Image src="/webcam.jpg" alt="A young man talks to his laptop from a desk at home" fill sizes="(max-width: 900px) 60vw, 340px"/></figure>
+            <figure><Image src="/call.jpg" alt="A woman in a blazer talks through an answer on a laptop call" fill sizes="(max-width: 900px) 60vw, 340px"/></figure>
             <figure><Image src="/hello.jpg" alt="A woman in headphones waves at her laptop screen" fill sizes="(max-width: 900px) 40vw, 260px"/></figure>
             <figure><Image src="/wave.jpg" alt="A man smiles and waves at his computer" fill sizes="(max-width: 900px) 40vw, 260px"/></figure>
             <p className="consent-note"><span aria-hidden="true">✓</span> Consent recorded before the first question</p>
@@ -85,9 +85,9 @@ export default function Home() {
       </section>
       <ScreeningCalculator/>
       <section className="closing wrap">
-        <Image src="/call.jpg" alt="" fill sizes="(max-width: 900px) 100vw, 1200px"/>
+        <Image src="/interview-hero.jpg" alt="" fill sizes="(max-width: 900px) 100vw, 700px"/>
         <div><h2>Set up your first interview.</h2><p>Write the rubric or draft it from the job description, then share one link.</p>
-          <div className="actions"><Link className="button light" href="/interviews/new">Create an interview</Link><Link className="button ghost" href="/architecture">See how it is built</Link></div></div>
+          <div className="actions"><Link className="button primary" href="/interviews/new">Create an interview</Link><Link className="button outline" href="/architecture">See how it is built</Link></div></div>
       </section>
     </main>
     <footer className="site-footer wrap"><Wordmark/><Link href="/demo">Walkthrough</Link><Link href="/architecture">Architecture</Link><Link href="/credits">Photo credits</Link><Link href="/login">Recruiter sign in</Link></footer>

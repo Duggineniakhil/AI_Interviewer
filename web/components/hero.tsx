@@ -72,7 +72,7 @@ export default function Hero() {
         <h1>Every candidate gets heard.</h1>
         <p>Viva runs the first-round voice interview, follows up on what each person says, and shows you the quote behind every score.</p>
         <div className="actions">
-          <Link className="button primary" href="/interviews/new">Create an interview</Link>
+          <Link className="button sun" href="/interviews/new">Create an interview</Link>
           <Link className="button ghost" href="/demo">Watch the walkthrough</Link>
         </div>
       </div>

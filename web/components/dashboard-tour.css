@@ -13,7 +13,7 @@
 .tour-switch span { position: relative; }
 .tour-switch .tour-pill { position: absolute; inset: 0; border-radius: 36px; background: var(--ink); }
 .tour-switch button[aria-pressed=true] { color: white; }
-.tour-frame { padding: clamp(12px,3vw,42px); background: linear-gradient(150deg,var(--blush),var(--tint) 55%); border-radius: 30px; }
+.tour-frame { padding: clamp(12px,3vw,42px); background: var(--tint); border-radius: 30px; }
 .tour-recruiter, .tour-interviewer {
   display: grid;
   grid-template-columns: 1.08fr 1fr;
@@ -47,7 +47,7 @@
 .tour-list button:nth-of-type(3) .tour-avatar { background: #d8ece8; color: #2a605a; }
 .tour-list small, .tour-list .mono, .tour-time { display: block; font-size: 13px; color: var(--muted); font-weight: 400; }
 .tour-evidence { display: grid; align-items: center; background: #fbf8fd; border-left: 1px solid var(--line); }
-.tour-caption { font-size: 14px; font-weight: 600; color: var(--accent); }
+.tour-caption { font-size: 14px; font-weight: 600; color: var(--muted); }
 .tour-evidence .tour-heading { margin: 24px 0 16px; }
 .tour-heading strong { font-size: 21px; white-space: nowrap; }
 .tour-score { display: flex; gap: 6px; margin-bottom: 9px; }

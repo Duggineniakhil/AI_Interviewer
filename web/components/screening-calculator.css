@@ -117,8 +117,8 @@
 .estimate-ticks span:nth-child(5n + 1) i { height: 18%; }
 .estimate-ticks i[data-lit=true] { background: var(--marker); }
 .estimate-summary { text-align: center; color: var(--marker); font-size: 14px; margin-bottom: 26px; }
-.screening-results[data-extra=true] .estimate-summary { color: #ff9fbd; }
-.screening-results[data-extra=true] .estimate-ticks i[data-lit=true] { background: #ff9fbd; }
+.screening-results[data-extra=true] .estimate-summary { color: #d9cce6; }
+.screening-results[data-extra=true] .estimate-ticks i[data-lit=true] { background: #d9cce6; }
 .estimate-clock output {
   display: grid;
   justify-items: center;
@@ -138,7 +138,7 @@
 .estimate-row span { font-variant-numeric: tabular-nums; }
 .estimate-track { margin-top: 9px; background: #ffffff26; border-radius: 10px; }
 .estimate-track div { height: 8px; background: var(--marker); transform-origin: left; border-radius: inherit; }
-.estimate-row + .estimate-row .estimate-track div { background: #ff7ba3; }
+.estimate-row + .estimate-row .estimate-track div { background: #fff; }
 .screening-results details { border-top: 1px solid #ffffff30; padding-top: 16px; color: #e4d9ee; font-size: 14px; }
 .screening-results p { margin-top: 10px; }
 @media (max-width: 1080px) {
