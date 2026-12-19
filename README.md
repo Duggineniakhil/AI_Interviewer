@@ -35,6 +35,16 @@ Viva runs structured first-round interviews over live voice. A recruiter defines
 - An operations page with p50 and p95 response latency broken down by stage, error and reconnect rates, completion rate and a per-interview timeline.
 - An automated review of the interviewer itself for leading questions, repetition and missed follow-ups.
 
+## Interface
+
+One visual system runs across the landing page, the recruiter workspace and the candidate flow.
+
+- **Ink and highlighter.** Deep aubergine ink on a pale lilac page, with a single accent: a highlighter yellow. The yellow marks the candidate's own words wherever a score cites them, so evidence looks the same on the landing page, the preview and the real report.
+- **Real people, not illustrations.** The landing page opens on a video of a candidate mid-answer with a captioned sample interview that can be paused and switched between three roles. Sign-in, consent and the microphone check each carry a photograph.
+- **One dark screen.** The voice room is the only dark page. An orb reacts to the audio: white while the interviewer speaks, yellow while it listens.
+- **Type.** Bricolage Grotesque for headings, Geist for interface text and Fraunces for quoted speech.
+- **Motion with a reason.** Animation is limited to the live captions, the audio orb, score bars and the highlight on a quote. Everything respects the reduced-motion setting, and the layout works down to phone width.
+
 ## How it works
 
 ```
@@ -152,4 +162,4 @@ The suite runs without API credits. It covers checkpointing and recovery, stale-
 
 ## Credits
 
-Photography from Pexels; photographers are listed on the `/credits` page.
+Photography and video from Pexels, used under the Pexels license; sources are listed on the `/credits` page.
