@@ -18,7 +18,7 @@ from pydantic import (
     ValidationError,
     model_validator,
 )
-from sqlalchemy import select, func
+from sqlalchemy import delete, select, func
 from sqlalchemy.exc import IntegrityError
 
 import director
@@ -38,8 +38,8 @@ from database import (
 )
 from eval_jobs import enqueue, providers
 from evaluation import Evaluator
-from recordings import configuration, playback
-from sessions import TERMINAL, event, expire, pause
+from recordings import configuration, discard, playback
+from sessions import AGENT_NAME, TERMINAL, event, expire, pause
 
 router = APIRouter(prefix="/api")
 auth = HTTPBearer()
@@ -272,6 +272,26 @@ def update(rid: str, data: Role, user: Annotated[str, Depends(owner)]):
         return view(item)
 
 
+@router.delete("/interviews/{rid}")
+def remove(rid: str, user: Annotated[str, Depends(owner)]):
+    with DB.begin() as db:
+        item = role(db, rid, user)
+        attempts = db.scalars(select(Attempt).filter_by(interview_id=rid)).all()
+        for a in attempts:
+            expire(db, a, now())
+        if any(a.status in ("in_progress", "interrupted") for a in attempts):
+            raise HTTPException(
+                409, "A candidate is in this interview right now. Try again when they finish."
+            )
+        ids = [a.id for a in attempts]
+        files = list(db.scalars(select(Recording.object_key).where(Recording.session_id.in_(ids))))
+        for table in (Turn, Event, EvaluationJob, Decision, Recording):
+            db.execute(delete(table).where(table.session_id.in_(ids)))
+        db.execute(delete(Attempt).where(Attempt.interview_id == rid))
+        db.delete(item)
+    return {"deleted": True, "candidates": len(ids), "recordings_removed": discard(files)}
+
+
 def summary(a):
     return {
         **integrity(a),
@@ -379,6 +399,7 @@ def status(sid: str, key: Annotated[str, Depends(bearer)]):
         return {
             "status": a.status,
             "consented": bool(a.consent_at),
+            "start_failed": a.status == "abandoned" and not a.seq and not a.state.get("departures"),
             **integrity(a),
             "elapsed_active_ms": a.elapsed_active_ms,
             "duration_min": duration // 60000
@@ -424,7 +445,7 @@ async def dispatch(room, sid, generation):
     async with api.LiveKitAPI() as lk:
         await lk.agent_dispatch.create_dispatch(
             api.CreateAgentDispatchRequest(
-                room=room, agent_name="viva-interview", metadata=f"{sid}:{generation}"
+                room=room, agent_name=AGENT_NAME, metadata=f"{sid}:{generation}"
             )
         )
 
@@ -440,6 +461,10 @@ async def start(sid: str, key: Annotated[str, Depends(bearer)]):
     return {"generation": gen}
 
 
+# How long a dispatched interviewer has to join before the browser may ask for another.
+RETRY = 7_000
+
+
 def reserve(sid, key):
     with DB.begin() as db:
         a = candidate(db, sid, key)
@@ -450,8 +475,8 @@ def reserve(sid, key):
             raise HTTPException(409, "Session ended")
         if a.generation >= 10:
             raise HTTPException(409, "Connection limit reached. Contact the recruiter.")
-        if a.status == "in_progress" and not a.state.get("joined"):
-            raise HTTPException(409, "Already connecting. Try again in 12 seconds.")
+        if a.status == "in_progress" and not a.state.get("joined") and now() - a.heartbeat < RETRY:
+            raise HTTPException(409, "Already connecting. Try again in a few seconds.")
         item = db.get(Interview, a.interview_id)
         if not a.state and item.status != "open":
             raise HTTPException(409, "Interview closed")

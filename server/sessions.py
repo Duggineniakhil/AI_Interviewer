@@ -1,5 +1,6 @@
 """Transactional checkpoints. A new generation fences off stale workers and tabs."""
 
+import os
 from sqlalchemy import select
 
 import director
@@ -8,6 +9,9 @@ from eval_jobs import enqueue
 from telemetry import emit
 
 GRACE = 180_000
+AGENT_NAME = os.getenv("VIVA_AGENT_NAME") or (
+    "viva-interview" if os.getenv("VIVA_ENV") == "production" else "viva-interview-local"
+)
 # Three missed worker heartbeats (see agent.worker.HEARTBEAT).
 STALE = 15_000
 TERMINAL = {"completed", "abandoned"}
@@ -118,6 +122,9 @@ def checkpoint(
             if director.INJECTION.search(text):
                 event(db, a, "instruction_attempt", seq=a.seq)
             s = dict(s, pending=text)
+        elif action == "tail":
+            # Late words belonging to the answer before the interviewer's last line.
+            turn(db, a, "candidate", text, "answer", elapsed, None, captured_at=at)
         elif action == "decide" and "pending" in s:
             s = s.copy()
             s = director.decide(s, s.pop("pending"), elapsed, move)
@@ -149,4 +156,4 @@ def checkpoint(
         if action in ("spoken", "answer") and metrics is not None:
             event(db, a, "turn_metrics", seq=a.seq, **metrics)
         a.state = s
-        return {"state": s, "elapsed": elapsed, "status": a.status}
+        return {"state": s, "elapsed": elapsed, "status": a.status, "seq": a.seq}

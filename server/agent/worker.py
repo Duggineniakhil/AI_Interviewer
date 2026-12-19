@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import re
 import time
 
 from livekit.agents import (
@@ -18,18 +19,41 @@ from livekit.agents import (
 from livekit.agents.voice import room_io
 
 import director
+from livekit.plugins import silero
+
 from agent.spike import build_session, interview_models
 from recordings import begin_recording, stop_recording
-from sessions import checkpoint
+from sessions import AGENT_NAME, checkpoint
 from database import now
 from telemetry import emit, observe_reconnects, speech_metrics
 
-# On a single small host, run each interview as a thread of this process and keep no
-# spare processes warm. The load check is off because one shared CPU always looks busy.
+# On a single small host, run each interview as a thread of this process and keep one
+# spare thread warm. The load check is off because one shared CPU always looks busy.
 if os.getenv("VIVA_SINGLE_SERVICE"):
-    server = AgentServer(job_executor_type=JobExecutorType.THREAD, num_idle_processes=0, load_threshold=float("inf"))
+    server = AgentServer(job_executor_type=JobExecutorType.THREAD, num_idle_processes=1, load_threshold=float("inf"))
 else:
     server = AgentServer()
+
+
+def prewarm(proc):
+    # Loading the voice-activity model takes about a second. Do it before a candidate arrives.
+    proc.userdata["vad"] = silero.VAD.load()
+
+
+server.setup_fnc = prewarm
+# Quiet seconds, after the candidate is seen to stop, before the interviewer replies. People
+# pause mid-answer, and the recogniser returns each stretch of speech separately.
+SETTLE = 0.5
+# Seconds of continuous speech before the candidate is taken to be interrupting. A late
+# transcript, a cough or a short "okay" does not stop the interviewer mid-question.
+BARGE_IN = 0.7
+# Acknowledgements, not answers: the interviewer keeps waiting instead of moving on.
+FILLER = re.compile(
+    r"^(?:(?:ok(?:ay)?|yes|yeah|yep|ya|haan?|ha|h+m+|m+h*m*|uh+|um+|uh huh|right|alright|sure|got it|i see)[\s.,!?]*){1,3}$",
+    re.IGNORECASE,
+)
+# Longest wait for the words of a stretch of speech that has ended but not been transcribed.
+LATE_TEXT = 3.0
 # Seconds of checkpoint silence before the worker writes a keep-alive. Turn checkpoints
 # count, so a flowing conversation writes almost no extra rows. sessions.STALE is three beats.
 HEARTBEAT = 5
@@ -43,6 +67,9 @@ words from the answer about the work. Avoid personal or sensitive information.
 "say" is the follow-up spoken aloud: one natural question under 25 words that names a
 specific detail the candidate mentioned and asks for the missing element. Sound like a
 curious colleague. Do not praise, judge, hint at a good answer, or mention scoring."""
+
+
+FAILURES = {}
 
 
 async def select_move(models, state, elapsed, text, metrics):
@@ -63,12 +90,12 @@ async def select_move(models, state, elapsed, text, metrics):
             }
         ),
     )
-    # No background recovery probes. A failed provider sits out this interview.
-    while models:
+    # A provider that fails twice in a row sits out the rest of this interview.
+    for model in list(models):
         started = time.monotonic()
         try:
-            async with asyncio.timeout(4):
-                async with models[0].chat(
+            async with asyncio.timeout(3):
+                async with model.chat(
                     chat_ctx=ctx, conn_options=APIConnectOptions(max_retry=0)
                 ) as stream:
                     parts = []
@@ -77,18 +104,23 @@ async def select_move(models, state, elapsed, text, metrics):
                             if not parts:
                                 metrics["llm"] = round((time.monotonic() - started) * 1000)
                             parts.append(chunk.delta.content)
-                result = json.loads("".join(parts))
+                # Some models wrap the object in a code fence or a sentence.
+                raw = "".join(parts)
+                result = json.loads(raw[raw.find("{"): raw.rfind("}") + 1])
                 if isinstance(result, dict) and result.get("action") in (
                     "advance",
                     "clarify",
                     "probe",
                 ):
+                    FAILURES.pop(id(model), None)
                     return result
         except (APIError, TimeoutError, ValueError, OSError):
             pass
         metrics.pop("llm", None)
         metrics["model_errors"] = metrics.get("model_errors", 0) + 1
-        models.pop(0)
+        FAILURES[id(model)] = FAILURES.get(id(model), 0) + 1
+        if FAILURES[id(model)] >= 2 and model in models:
+            models.remove(model)
     return None
 
 
@@ -105,7 +137,7 @@ class Interviewer(Agent):
         raise StopResponse()
 
 
-@server.rtc_session(agent_name="viva-interview")
+@server.rtc_session(agent_name=AGENT_NAME)
 async def run(ctx):
     sid, version = ctx.job.metadata.split(":")
     generation = int(version)
@@ -144,7 +176,7 @@ async def run(ctx):
     queue = asyncio.Queue()
     done = asyncio.Event()
     try:
-        session = build_session(directed=True)
+        session = build_session(directed=True, vad=ctx.proc.userdata.get("vad"), state=snapshot["state"])
         providers = interview_models()
     except Exception:
         record("worker_error")
@@ -152,6 +184,26 @@ async def run(ctx):
         raise
     models = providers.copy()
     started = None
+    # When the candidate last began and last stopped speaking, and when words last arrived.
+    spoke = stopped = last_text = 0.0
+
+    current = None  # The line being spoken, if any.
+
+    async def barge_in(handle):
+        # Only sustained speech stops the interviewer.
+        await asyncio.sleep(BARGE_IN)
+        if session.user_state == "speaking" and time.monotonic() - spoke >= BARGE_IN and not handle.done():
+            handle.interrupt(force=True)
+
+    def show(state):
+        # Lets the page say "thinking" between the candidate's last word and the reply.
+        async def send():
+            try:
+                await ctx.room.local_participant.set_attributes({"viva.state": state})
+            except Exception:
+                pass  # A label on the page. Never worth failing an interview for.
+
+        asyncio.create_task(send())
 
     @session.on("error")
     def on_error(ev):
@@ -159,9 +211,19 @@ async def run(ctx):
 
     @session.on("user_state_changed")
     def user_state(ev):
-        nonlocal started
+        nonlocal started, spoke, stopped
         if ev.new_state == "speaking":
-            started = time.monotonic()
+            started = spoke = time.monotonic()
+            if current and not current.done():
+                asyncio.create_task(barge_in(current))
+        elif ev.old_state == "speaking":
+            stopped = time.monotonic()
+
+    @session.on("user_input_transcribed")
+    def transcribed(ev):
+        nonlocal last_text
+        if ev.is_final:
+            last_text = time.monotonic()
 
     @session.on("close")
     def closed(_):
@@ -178,12 +240,30 @@ async def run(ctx):
 
     ctx.add_shutdown_callback(shutdown)
 
+    async def tail():
+        # Words from the answer just given that arrived after the reply had started.
+        while not queue.empty():
+            late = queue.get_nowait()[0]
+            await save("tail", text=late)
+
     async def speak(text, kind=None, previous_end=None, metrics=None):
+        nonlocal current
         begin = time.monotonic()
-        handle = session.say(text)
-        await handle
-        if handle.exception():
-            raise handle.exception()
+        show("")
+        for attempt in range(3):
+            said = time.monotonic()
+            handle = current = session.say(text, allow_interruptions=False)
+            if session.user_state == "speaking":
+                asyncio.create_task(barge_in(handle))
+            await handle
+            if handle.exception():
+                raise handle.exception()
+            # Late words from the previous answer cut the line off, not the candidate
+            # speaking. Keep the words and say the line again.
+            talking = spoke > said or session.user_state == "speaking"
+            if not handle.interrupted or talking or attempt == 2 or done.is_set():
+                break
+            await tail()
         timings = dict(metrics or {})
         for message in handle.chat_items:
             if isinstance(message, llm.ChatMessage) and message.role == "assistant":
@@ -204,6 +284,68 @@ async def run(ctx):
         )
         if not result or result["status"] == "completed":
             done.set()
+        # False when the candidate talked over the line before hearing most of it.
+        return not handle.interrupted or len(spoken.split()) * 2 >= len(text.split())
+
+    def transcribing():
+        # Gnani returns the words for a stretch of speech half a second to three seconds
+        # after it ends, and the candidate is seen to stop about half a second after they
+        # do. Words that arrived well before that cannot be the end of what they said.
+        return last_text < stopped - 0.3
+
+    async def settle(text, confidence, user_metrics):
+        """Merge what the candidate adds until they have clearly finished speaking."""
+        limit = time.monotonic() + 30
+        while time.monotonic() < limit and not done.is_set():
+            at = time.monotonic()
+            if queue.empty() and session.user_state != "speaking":
+                # The recogniser answers a little after the candidate stops. Until it has,
+                # the end of their answer is still missing.
+                late = transcribing() and at - stopped < LATE_TEXT
+                if not late and at - stopped >= SETTLE:
+                    break
+            try:
+                more, score, latest = await asyncio.wait_for(queue.get(), 0.05)
+            except TimeoutError:
+                continue
+            text += " " + more
+            if score is not None:
+                confidence = score if confidence is None else min(confidence, score)
+            user_metrics = {**latest, "started_speaking_at": user_metrics.get("started_speaking_at")}
+        return text, confidence, user_metrics
+
+    async def listen(first, state, heard):
+        """One whole answer and the model's suggested move, ready when the candidate is done.
+
+        The model is asked while the last pause is still being timed, and asked again if the
+        candidate adds more, so the reply does not wait for the two one after the other.
+        """
+        text, confidence, user_metrics = first
+        timings, task, asked = {}, None, None
+        limit = time.monotonic() + 60
+        try:
+            while True:
+                if heard and asked != text:
+                    if task:
+                        task.cancel()
+                    timings.clear()
+                    asked = text
+                    task = asyncio.create_task(select_move(models, state, elapsed_now(), text, timings))
+                show("")
+                text, confidence, user_metrics = await settle(text, confidence, user_metrics)
+                if asked != text and heard and time.monotonic() < limit:
+                    continue
+                show("thinking")
+                checked = time.monotonic()
+                move = await task if task else {"action": "unheard"}
+                # They carried on while the model was thinking: keep listening, say nothing yet.
+                resumed = spoke > checked or session.user_state == "speaking" or not queue.empty()
+                if resumed and time.monotonic() < limit and not done.is_set():
+                    continue
+                return text, confidence, user_metrics, move, dict(timings)
+        finally:
+            if task and not task.done():
+                task.cancel()
 
     async def heartbeat():
         while not done.is_set():
@@ -221,7 +363,9 @@ async def run(ctx):
             if not recovered:
                 return
             state = recovered["state"]
-        await speak(director.opening(state, generation > 1))
+        # Introduce the interviewer unless the conversation has already begun.
+        replied = time.monotonic()
+        heard = await speak(director.opening(state, snapshot["seq"] > 0))
         idle = time.monotonic()
         nudges = 0
         while not done.is_set():
@@ -230,17 +374,24 @@ async def run(ctx):
             except TimeoutError:
                 # The section deadline is checked in memory. The database is asked only
                 # once the local clock says time is up, not once a second per interview.
-                tick = await save("tick") if elapsed_now() >= state["until"] else {"state": state}
+                # A candidate who is talking, or has only just been asked, is not cut off: the
+                # deadline then applies when their answer ends.
+                over = elapsed_now() - state["until"]
+                # Silence is counted from whichever came last: our line or their speech.
+                silent = time.monotonic() - max(idle, stopped)
+                waited = session.user_state != "speaking" and silent >= 6
+                tick = await save("tick") if over >= 0 and (waited or over >= 20_000) else {"state": state}
                 if not tick:
                     return
                 if tick["state"] != state:
                     state = tick["state"]
-                    await speak(director.line(state))
+                    replied = time.monotonic()
+                    heard = await speak(director.line(state))
                     idle, nudges = time.monotonic(), 0
                 elif (
                     session.user_state != "speaking"
                     and nudges < 2
-                    and time.monotonic() - idle >= (8, 20)[nudges]
+                    and silent >= (8, 20)[nudges]
                 ):
                     await speak(
                         ("Take your time. I'm here when you're ready.",
@@ -248,23 +399,37 @@ async def run(ctx):
                     )
                     nudges += 1
                 continue
-            duration = int((time.monotonic() - started) * 1000) if started else 0
+            if 0 < spoke < replied and stopped < replied:
+                # No speech since the last reply began: these are late words from before it.
+                if not await save("tail", text=text):
+                    return
+                continue
+            began = started
+            text, confidence, user_metrics, move, timings = await listen(
+                (text, confidence, user_metrics), state, heard)
+            if FILLER.match(text.strip()) and heard:
+                # "Okay" after a question is not an answer. Keep it and keep waiting.
+                show("")
+                if not await save("tail", text=text):
+                    return
+                idle = time.monotonic()
+                continue
+            duration = int((time.monotonic() - began) * 1000) if began else 0
             started = None
             accepted = await save("answer", text=text, duration=duration, confidence=confidence,
                                   metrics=speech_metrics(user_metrics))
             if not accepted:
                 return
-            timings = {}
-            move = await select_move(models, state, accepted["elapsed"], text, timings)
             result = await save("decide", move=move)
             if not result:
                 return
             state = result["state"]
-            await speak(director.line(state), previous_end=user_metrics.get("stopped_speaking_at"), metrics=timings)
+            replied = time.monotonic()
+            heard = await speak(director.line(state), previous_end=user_metrics.get("stopped_speaking_at"), metrics=timings)
             idle, nudges = time.monotonic(), 0
 
     tasks = []
-    recording_id = None
+    recording = None
     try:
         with observe_reconnects(sid, record):
             await session.start(
@@ -274,7 +439,8 @@ async def run(ctx):
                 room_options=room_io.RoomOptions(participant_identity=identity, text_input=False),
             )
             tasks = [asyncio.create_task(f()) for f in (heartbeat, done.wait)]
-            recording_id = await begin_recording(sid, generation, ctx.room.name)
+            # Start the recording alongside the greeting instead of holding the greeting up.
+            recording = asyncio.create_task(begin_recording(sid, generation, ctx.room.name))
             if not done.is_set():
                 tasks.append(asyncio.create_task(interview()))
             finished, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
@@ -289,6 +455,12 @@ async def run(ctx):
         await asyncio.gather(*tasks, return_exceptions=True)
         await shutdown()
         await session.aclose()
+        recording_id = None
+        if recording:
+            try:
+                recording_id = await recording
+            except Exception:
+                record("recording_error")
         await stop_recording(recording_id, sid)
         await asyncio.gather(*(provider.aclose() for provider in providers))
         ctx.shutdown("Interview stopped")

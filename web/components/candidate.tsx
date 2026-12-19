@@ -10,7 +10,7 @@ import { tabRule } from "@/lib/visibility";
 
 export type Invitation = {title: string; duration_min: number; consent: string; version: string; recording_available: boolean};
 export type CandidateAuth = {id: string; token: string; title: string; duration_min?: number};
-export type CandidateState = {status: SessionStatus; consented: boolean; elapsed_active_ms: number; duration_min?: number; section?: number | null; sections?: number; departures:number; suspicion:boolean};
+export type CandidateState = {status: SessionStatus; consented: boolean; elapsed_active_ms: number; duration_min?: number; section?: number | null; sections?: number; departures:number; suspicion:boolean; start_failed?:boolean};
 
 function stored(slug:string): CandidateAuth | null {
   try {return JSON.parse(localStorage.getItem("viva:"+slug)||"null");} catch {return null;}
@@ -82,6 +82,10 @@ export function CandidateFlow({slug,stage}: {slug:string; stage:string}) {
         <h1>{stage==="done" ? state?.suspicion?"Interview ended.":state?.status==="abandoned"?"Session expired.":"Thank you." : stage==="check"?"Check your microphone.":stage==="consent"?"Before you begin.":invite?.title||auth?.title||"Interview"}</h1>
         <p className="lead">{stage==="done" ? state?.status==="abandoned" ? "The three-minute resume window has expired." : "Your interview is complete. The recruiter can review your transcript." : stage==="check" ? "Use headphones if you can. This check stays on your device." : stage==="consent" ? "Read how your interview data will be used before entering the room." : invite ? invite.duration_min+" minutes · Voice only" : ""}</p>
       <div className="stack">
+        {stage==="done" && state?.start_failed && <button className="button primary" onClick={()=>{
+          if (stored(slug)?.id===auth?.id) localStorage.removeItem("viva:"+slug);
+          router.replace(path);
+        }}>Start a new attempt</button>}
         {stage==="done" && state?.suspicion && <p className="notice" role="alert">The interview tab was hidden four times. This session was flagged for review. Please contact the recruiter if there was a technical issue.</p>}
         <Notice>{error || (!ready ? "Loading interview…" : "")}</Notice>
         {ready && stage==="entry" && <form className="paper stack" onSubmit={submit}>

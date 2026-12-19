@@ -33,7 +33,8 @@ class Stream:
 
 class Scenarios(IsolatedAsyncioTestCase):
     async def test_six_personas(self):
-        initial = director.initial(SimpleNamespace(duration_min=2, rubric=[TOPIC]))
+        # Two competencies: the last one behaves differently (see test_opening_and_transitions).
+        initial = director.initial(SimpleNamespace(duration_min=4, rubric=[TOPIC, dict(TOPIC, id="second")]))
         cases = [
             ("strong", "I added a unique constraint and retried writes in parallel.", "advance", "question"),
             ("vague", "Our team fixed it.", "probe", "probe"),
@@ -55,7 +56,7 @@ class Scenarios(IsolatedAsyncioTestCase):
                         self.assertEqual(state["kind"], kind)
                     self.assertNotIn("PRIVATE", state["prompt"])
                     self.assertLessEqual(state["probes"], 2)
-                    if state["stage"] != "competency":
+                    if state["stage"] != "competency" or state["index"]:
                         break
                 self.assertEqual(model.chat.call_count, 0 if not action else 1 if action == "advance" else 2)
                 self.assertEqual(director.advance(state, state["total"])["stage"], "closed")
@@ -136,6 +137,22 @@ class Fairness(IsolatedAsyncioTestCase):
         for part in ("AI interviewer", "Backend Engineer", "10 minutes", "repeat", initial["prompt"]):
             self.assertIn(part, opening)
         self.assertTrue(director.opening(initial, True).startswith("Welcome back"))
+        # A line the candidate talked over is asked again instead of being skipped.
+        asked = director.decide(initial, "and then we shipped it to production", 1000)
+        again = director.decide(asked, "sorry, one more thing about that project", 2000, {"action": "unheard"})
+        self.assertEqual((again["prompt"], again["index"], again["kind"]), (asked["prompt"], asked["index"], "clarify"))
+        self.assertIn("spoke over you", director.line(again))
+        # A competency with time left asks another of its questions before moving on.
+        pooled = dict(asked, topics=[dict(asked["topics"][0], pool=["A second question?"])])
+        more = director.advance(pooled, 2000)
+        self.assertEqual((more["prompt"], more["index"], more["topics"][0]["pool"]), ("A second question?", 0, []))
+        self.assertNotEqual(director.advance(pooled, pooled["until"] - 1000)["prompt"], "A second question?")
+        # The last competency fills spare time with standard follow-ups instead of closing early.
+        fill = director.advance(asked, 2000)
+        self.assertEqual((fill["stage"], fill["kind"], fill["probes"]), ("competency", "probe", 1))
+        self.assertIn(fill["prompt"], director.FOLLOWUPS.values())
+        self.assertEqual(director.advance(asked, asked["until"] - 1000)["stage"], "questions")
+        self.assertEqual(director.advance(asked, 2000, "No problem, let's move on.")["stage"], "questions")
         s = director.decide(initial, "I built a billing service and owned the retry logic end to end.", 1000)
         self.assertEqual(s["stage"], "competency")
         self.assertEqual(director.line(s), s["lead"] + " " + TOPIC["questions"][0])

@@ -89,11 +89,11 @@ async def stop_recording(egress_id, sid=None):
         emit(sid, "recording_stop_unconfirmed")
 
 
-def sign_url(config, path):
+def store(config):
     import boto3
     from botocore.config import Config
 
-    client = boto3.client(
+    return boto3.client(
         "s3",
         endpoint_url=config["endpoint"] or None,
         region_name=config["region"],
@@ -104,7 +104,28 @@ def sign_url(config, path):
             s3={"addressing_style": "path" if config["force_path_style"] else "auto"},
         ),
     )
-    return client.generate_presigned_url(
+
+
+def discard(paths):
+    """Remove stored audio for deleted interviews. Returns False when files may remain."""
+    config = configuration()
+    if not config or not paths:
+        return True
+    try:
+        client = store(config)
+        for at in range(0, len(paths), 1000):
+            client.delete_objects(
+                Bucket=config["bucket"],
+                Delete={"Objects": [{"Key": key} for key in paths[at:at + 1000]], "Quiet": True},
+            )
+        return True
+    except Exception:
+        emit(None, "recording_delete_error")
+        return False
+
+
+def sign_url(config, path):
+    return store(config).generate_presigned_url(
         "get_object", Params={"Bucket": config["bucket"], "Key": path}, ExpiresIn=300
     )
 

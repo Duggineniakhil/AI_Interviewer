@@ -20,7 +20,9 @@ from fastapi.testclient import TestClient
 
 import director
 from api.main import app
-from database import DB, Attempt, Base, engine
+from sqlalchemy import func, select
+
+from database import DB, Attempt, Base, EvaluationJob, Event, Turn, engine
 from sessions import GRACE, checkpoint, sweep
 
 topic = {
@@ -245,6 +247,7 @@ class Core(unittest.TestCase):
         sweep()
         self.assertEqual(self.api.get(self.url, headers=self.auth).json()["status"], "abandoned")
         self.assertEqual(self.post("dispatch").status_code, 409)
+        self.assertTrue(self.api.get(self.url, headers=self.auth).json()["start_failed"])
 
     def test_timeout_and_close(self):
         self.start()
@@ -288,12 +291,35 @@ class Core(unittest.TestCase):
         self.post("dispatch")
         self.assertEqual(len(checkpoint(self.sid, 3, "join")["state"]["topics"]), 2)
 
+    def test_delete_interview(self):
+        other = dict(credentials, email="other@example.com")
+        self.api.post("/api/register", json=other)
+        stranger = header(self.api.post("/api/login", json=other))
+        self.assertEqual(self.api.delete(self.path, headers=stranger).status_code, 404)
+        self.assertEqual(self.api.delete(self.path).status_code, 401)
+        self.start()
+        checkpoint(self.sid, 1, "spoken", text="Tell me about caching.")
+        self.assertEqual(self.api.delete(self.path, headers=self.owner).status_code, 409)
+        self.post("end", generation=1)
+        kept = self.api.post("/api/interviews", headers=self.owner, json=role).json()
+        result = self.api.delete(self.path, headers=self.owner)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()["candidates"], 1)
+        listed = self.api.get("/api/interviews", headers=self.owner).json()
+        self.assertEqual([item["id"] for item in listed], [kept["id"]])
+        self.assertEqual(self.api.get(self.path, headers=self.owner).status_code, 404)
+        self.assertEqual(self.api.get(self.public).status_code, 404)
+        with DB() as db:
+            for table in (Attempt, Turn, Event, EvaluationJob):
+                self.assertEqual(db.scalar(select(func.count()).select_from(table)), 0)
+
     def test_budget_and_probes(self):
         s = self.start()["state"]
         first = director.advance(s, 10)
         second = director.advance(first, first["until"])
         self.assertEqual(second["index"], 1)
-        self.assertEqual(first["until"] - s["until"], 2 * (second["until"] - first["until"]))
+        # Whole milliseconds, so the 2:1 split can be off by a rounding step.
+        self.assertAlmostEqual(first["until"] - s["until"], 2 * (second["until"] - first["until"]), delta=2)
         probe = {"action": "probe", "quote": "invented", "missing": "ownership"}
         a = director.decide(first, "We built it.", 100, probe)
         self.assertNotIn("invented", a["prompt"])
@@ -328,7 +354,7 @@ class Core(unittest.TestCase):
                 with self.assertRaises(StopResponse):
                     await session.interviewer.on_user_turn_completed(None, msg)
 
-        def say(text):
+        def say(text, **options):
             handle = asyncio.create_task(deliver())
             handle.interrupted = False
             handle.chat_items = [llm.ChatMessage(role="assistant", content=[text],

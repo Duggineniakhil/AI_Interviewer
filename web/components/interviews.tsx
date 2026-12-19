@@ -81,6 +81,15 @@ function Details({id, token}: {id: string; token: string}) {
   const {value: role, error} = useResource<RoleDetail>("interviews/" + id, token, true);
   const [copied, setCopied] = useState("");
   const [search, setSearch] = useState("");
+  const router = useRouter();
+  const [confirm, setConfirm] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [failed, setFailed] = useState("");
+  async function remove() {
+    setRemoving(true); setFailed("");
+    try { await api("interviews/" + id, {token, method: "DELETE"}); router.push("/dashboard"); }
+    catch (err) { setFailed(errorText(err)); setRemoving(false); }
+  }
   if (!role) return <Notice>{error || "Loading interview…"}</Notice>;
   const candidates = role.candidates.filter(c => (c.name + " " + c.email).toLowerCase().includes(search.toLowerCase()));
   async function copy(path: string) {
@@ -90,7 +99,13 @@ function Details({id, token}: {id: string; token: string}) {
   return <>
     <Link className="back" href="/dashboard">← All interviews</Link>
     <Notice>{error}</Notice>
-    <div className="page-heading"><div><p className="eyebrow kicker">{role.duration_min}-minute voice interview</p><h1>{role.title}</h1></div><Link className="button outline" href={"/interviews/" + id + "/edit"}>Edit interview</Link></div>
+    <div className="page-heading"><div><p className="eyebrow kicker">{role.duration_min}-minute voice interview</p><h1>{role.title}</h1></div><div className="actions"><Link className="button outline" href={"/interviews/" + id + "/edit"}>Edit interview</Link><button className="button outline danger" onClick={()=>{setConfirm(true);setFailed("");}}>Delete interview</button></div></div>
+    {confirm && <section className="confirm-delete" role="alertdialog" aria-labelledby="delete-title">
+      <div><h2 id="delete-title">Delete “{role.title}”?</h2>
+        <p>{role.candidates.length ? `This also deletes ${role.candidates.length} candidate ${role.candidates.length===1?"record":"records"}, with transcripts, recordings and reports.` : "The candidate link stops working."} This cannot be undone.</p>
+        <Notice>{failed}</Notice></div>
+      <div className="actions"><button className="button outline" disabled={removing} onClick={()=>setConfirm(false)}>Keep interview</button><button className="button danger" disabled={removing} onClick={remove}>{removing?"Deleting…":"Delete interview"}</button></div>
+    </section>}
     {role.status === "open" && <section className="share"><div><h2>Candidate link</h2><p>Share this link to invite a candidate.</p></div><div className="actions"><Link className="button outline" href={role.share_path} target="_blank">Open link</Link><button className="button primary" onClick={() => copy(role.share_path)}>Copy link</button></div><Notice>{copied}</Notice></section>}
     <div className="section-head"><h2>Candidates <small>{role.candidates.length}</small></h2>{role.candidates.length > 0 && <input aria-label="Search candidates" placeholder="Search candidates" value={search} onChange={e => setSearch(e.target.value)}/>}</div>
     {!candidates.length ? <p className="empty">{search ? "No candidates match your search." : "Candidates appear here after registering."}</p> :

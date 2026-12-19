@@ -9,12 +9,15 @@ import type { CandidateAuth, CandidateState } from "@/components/candidate";
 import { departure, tabRule } from "@/lib/visibility";
 
 type Connection = { room: Room; mic: LocalAudioTrack; generation?: number; retries: number; hidden: boolean; recovering:boolean; release?:()=>void };
-type Speaker = {agent:boolean; text:string};
+type Speaker = {id:string; agent:boolean; text:string; question?:string};
 const bars=[.45,.8,1,.65,.9,.5];
 
 export function VoiceRoom({auth,initial,path}: {auth:CandidateAuth; initial:CandidateState; path:string}) {
   const router=useRouter();
   const container=useRef<HTMLDivElement>(null);
+  const log=useRef<HTMLOListElement>(null);
+  const subtitle=useRef<HTMLParagraphElement>(null);
+  const question=useRef("");  // Id of the interviewer's latest line: one transcript entry per answer.
   const connection=useRef<Connection|null>(null);
   const starting=useRef(false);
   const alive=useRef(true);
@@ -27,6 +30,7 @@ export function VoiceRoom({auth,initial,path}: {auth:CandidateAuth; initial:Cand
   const [section,setSection]=useState(initial.section);
   const [sections,setSections]=useState(initial.sections);
   const [confirmEnd,setConfirmEnd]=useState(false);
+  const [thinking,setThinking]=useState(false);
   const [error,setError]=useState("");
   const [warnings,setWarnings]=useState(initial.departures || 0);
   const reduced=useReducedMotion();
@@ -106,7 +110,11 @@ export function VoiceRoom({auth,initial,path}: {auth:CandidateAuth; initial:Cand
         if (terminal(snapshot.status)) {await disconnect(false,true);router.replace(path+"/done");}
         else if (snapshot.status==="interrupted") {
           current.recovering=true;
-          if (current.retries++) {await disconnect(false);return;}
+          if (current.retries++) {
+            await disconnect(false);
+            setError("The interviewer couldn’t connect. Resume to try again within three minutes.");
+            return;
+          }
           setStatus("Restoring the interviewer…");
           try {current.generation=(await call<{generation:number}>("/dispatch",{})).generation;current.recovering=false;}
           catch(err) {await disconnect(false);setError(errorText(err));}
@@ -114,10 +122,14 @@ export function VoiceRoom({auth,initial,path}: {auth:CandidateAuth; initial:Cand
       } catch(err) {if (current===connection.current) setError(errorText(err));}
       finally {checking=false;}
     },4000);
-    // The server clock is read every four seconds. Count locally in between so the timer stays smooth.
-    const second=setInterval(()=>{if(connection.current?.generation)setElapsed(value=>value+1000);},1000);
-    return ()=>{clearInterval(timer);clearInterval(second);};
+    return ()=>clearInterval(timer);
   },[active,call,disconnect,path,router]);
+
+  useEffect(()=>{
+    if (!active || status!=="Connected") return;
+    const second=setInterval(()=>{if(connection.current?.generation && !connection.current.recovering)setElapsed(value=>value+1000);},1000);
+    return ()=>clearInterval(second);
+  },[active,status]);
 
   async function join() {
     if (starting.current || connection.current) return;
@@ -135,7 +147,7 @@ export function VoiceRoom({auth,initial,path}: {auth:CandidateAuth; initial:Cand
     starting.current=true;setBusy(true);setError("");setStatus("Connecting…");
     let current:Connection|undefined;
     try {
-      const mic=await createLocalAudioTrack({echoCancellation:true,noiseSuppression:true});
+      const mic=await createLocalAudioTrack({echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1});
       if (!alive.current || document.hidden) {
         mic.stop();
         if (alive.current) setStatus("Return to this tab and start again.");
@@ -151,6 +163,9 @@ export function VoiceRoom({auth,initial,path}: {auth:CandidateAuth; initial:Cand
       room.on(RoomEvent.Reconnecting,()=>{if(valid()){current!.recovering=true;setStatus("Reconnecting…");}});
       room.on(RoomEvent.Reconnected,()=>{if(valid()){current!.recovering=false;setStatus("Connected");}});
       room.on(RoomEvent.Disconnected,()=>{if(valid())void disconnect(false);});
+      room.on(RoomEvent.ParticipantConnected,p=>{
+        if(valid() && p.isAgent) setStatus("Connected");
+      });
       room.on(RoomEvent.ActiveSpeakersChanged,list=>{
         if (valid()) setSpeakers({
           agent:list.find(p=>p.identity!==room.localParticipant.identity)?.audioLevel||0,
@@ -158,16 +173,33 @@ export function VoiceRoom({auth,initial,path}: {auth:CandidateAuth; initial:Cand
         });
       });
       room.on(RoomEvent.ParticipantAttributesChanged,(attributes,participant)=>{
-        if(valid() && participant.isAgent && attributes["lk.agent.state"]) {
-          setAgent(attributes["lk.agent.state"]);setStatus("Connected");
-        }
+        if(!valid() || !participant.isAgent) return;
+        if("viva.state" in attributes) setThinking(attributes["viva.state"]==="thinking");
+        if(attributes["lk.agent.state"]) {setAgent(attributes["lk.agent.state"]);setStatus("Connected");}
       });
       room.registerTextStreamHandler("lk.transcription",async(reader,who)=>{
-        const text=(await reader.readAll()).trim();
-        if(!valid() || !text || reader.info.attributes?.["lk.transcription_final"]==="false") return;
         const fromAgent=who.identity!==room.localParticipant.identity;
-        if(fromAgent)setCaption(text);
-        setMessages(prev=>[...prev,{agent:fromAgent,text}]);
+        // The interviewer's stream is marked unfinished until it closes, and is read as it
+        // arrives. Only unfinished text of the candidate's own speech is skipped.
+        if(!fromAgent && reader.info.attributes?.["lk.transcription_final"]==="false") return;
+        const id=reader.info.id;
+        if(fromAgent) question.current=id;
+        let text="";
+        // The interviewer's words arrive as they are spoken, so show them as they come.
+        for await (const chunk of reader) {
+          text+=chunk;
+          const shown=text.trim();
+          if(!valid() || !shown) continue;
+          // The interviewer's words are subtitles under the orb. The panel is the candidate's own words.
+          if(fromAgent) {setCaption(shown);continue;}
+          setMessages(prev=>{
+            if(prev.some(m=>m.id===id)) return prev.map(m=>m.id===id?{...m,text:shown}:m);
+            // The recogniser returns one answer in several pieces. Show them as one entry.
+            const last=prev[prev.length-1];
+            if(last && last.question===question.current) return [...prev.slice(0,-1),{...last,text:last.text+" "+shown}];
+            return [...prev,{id,agent:false,text:shown,question:question.current}];
+          });
+        }
       });
       const credentials=await call<{url:string;token:string}>("/token",{});
       if(!valid())return;
@@ -185,6 +217,15 @@ export function VoiceRoom({auth,initial,path}: {auth:CandidateAuth; initial:Cand
       setMuted(false);setActive(true);
       setAgent(interviewer?.attributes["lk.agent.state"]||"idle");
       setStatus(interviewer?"Connected":"Waiting for interviewer…");
+      // A request for the interviewer is occasionally lost. Ask once more instead of waiting it out.
+      const joining=current;
+      setTimeout(async()=>{
+        if(connection.current!==joining || joining.recovering || Array.from(room.remoteParticipants.values()).some(p=>p.isAgent)) return;
+        joining.recovering=true;
+        try {joining.generation=(await call<{generation:number}>("/dispatch",{})).generation;}
+        catch {/* The regular status check takes over. */}
+        finally {joining.recovering=false;}
+      },8000);
     } catch(err) {
       if (current && connection.current===current) {
         connection.current=null;current.mic.stop();void current.room.disconnect();
@@ -202,12 +243,17 @@ export function VoiceRoom({auth,initial,path}: {auth:CandidateAuth; initial:Cand
       if (connection.current===current)setMuted(!muted);
     } catch(err) {setError(errorText(err));}
   }
-  const speaking=!active||status!=="Connected"?status:agent==="speaking"?"Interviewer speaking":muted?"Microphone muted":speakers.user>.02?"You’re speaking":agent==="thinking"?"Interviewer thinking":"Listening";
+  useEffect(()=>{log.current?.scrollTo({top:log.current.scrollHeight});},[messages]);
+  useEffect(()=>{subtitle.current?.scrollTo({top:subtitle.current.scrollHeight});},[caption]);
+  const speaking=!active||status!=="Connected"?status:agent==="speaking"?"Interviewer speaking":muted?"Microphone muted":speakers.user>.02?"You’re speaking":thinking||agent==="thinking"?"Preparing the next question":"Listening";
+  // Your words appear a moment after each sentence, so show that you are being heard meanwhile.
+  const hearing=active && !muted && agent!=="speaking" && speakers.user>.02;
   const motionLevel=Math.max(speakers.agent,muted?0:speakers.user);
-  const listening=active && status==="Connected" && agent!=="speaking" && agent!=="thinking";
+  const listening=active && status==="Connected" && agent!=="speaking" && agent!=="thinking" && !thinking;
   return <main className="voice-room" data-active={active} data-state={listening?"listening":"speaking"}>
     <header className="room-top"><div><p className="eyebrow">Viva voice interview</p><strong>{auth.title}</strong>{section && sections ? <p className="room-section">Section {section} of {sections}</p> : null}</div><div><p className="mono">{clock(elapsed)} / {clock(total)}</p><progress aria-label="Interview time elapsed" max={total} value={Math.min(elapsed,total)}/></div></header>
     <div ref={container}/>
+    <div className="room-body">
     <section className="room-center">
       <div className="room-prompt">
       <div className="orb" aria-hidden="true">
@@ -215,8 +261,12 @@ export function VoiceRoom({auth,initial,path}: {auth:CandidateAuth; initial:Cand
         <span className="wave">{bars.map((bar,index)=><motion.i key={index} animate={{scaleY:reduced?bar:.25+bar*(.3+Math.min(3*motionLevel,.75))}} transition={{duration:.17,ease:"easeOut"}}/>)}</span>
       </div>
       <p className="eyebrow room-state" role="status">{speaking}</p>
-      <h1 className={active?"room-question":undefined} key={active?caption:"ready"}>{active ? caption || "Your interviewer will speak first." : "Your interview room"}</h1>
+      {active ? <p className="room-question" data-live={agent==="speaking"} ref={subtitle} aria-live="off">{caption || "Your interviewer will speak first."}</p> : <h1>Your interview room</h1>}
       {active && <p className="subtle">Say “repeat” to hear the current question again.</p>}
+      {active && !warnings && <div className="tab-warning" role="note">
+        <strong>Tab warnings · 0 of 3</strong>
+        <p>Keep this tab visible. A fourth departure ends the interview and flags it for review. Connection interruptions don’t count.</p>
+      </div>}
       {!active && <p className="subtle">Audio is shared only after you start. Use Pause to resume within three minutes.</p>}
       {!active && <p className="tab-rule">{tabRule}</p>}
       {warnings>0 && warnings<4 && <div key={warnings} className="tab-warning" role="alert">
@@ -232,6 +282,12 @@ export function VoiceRoom({auth,initial,path}: {auth:CandidateAuth; initial:Cand
       </div>
       {confirmEnd && active && <div className="room-confirm"><p>End this interview permanently?</p><div className="actions"><button className="button outline" onClick={()=>setConfirmEnd(false)}>Keep talking</button><button className="button primary" onClick={()=>{setConfirmEnd(false);void disconnect(true);}}>End now</button></div></div>}
     </section>
-    {!!messages.length && <details className="room-transcript"><summary>Live transcript</summary><ol>{messages.map((m,i)=><li key={i}><strong>{m.agent?"Interviewer":"You"}</strong> {m.text}</li>)}</ol></details>}
+    {active && <aside className="room-transcript" aria-label="Your answers">
+      <h2>Your answers</h2>
+      {messages.length || hearing ? <ol ref={log}>{messages.map(m=><li key={m.id}><span>{m.text}</span></li>)}
+        {hearing && <li className="room-hearing"><span>Speaking…</span></li>}</ol>
+        : <p className="room-transcript-empty">What you say appears here, a moment after each sentence.</p>}
+    </aside>}
+    </div>
   </main>;
 }
