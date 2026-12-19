@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import time
 
 from livekit.agents import (
@@ -9,6 +10,7 @@ from livekit.agents import (
     AgentServer,
     APIConnectOptions,
     APIError,
+    JobExecutorType,
     StopResponse,
     cli,
     llm,
@@ -22,7 +24,12 @@ from sessions import checkpoint
 from database import now
 from telemetry import emit, observe_reconnects, speech_metrics
 
-server = AgentServer()
+# On a single small host, run each interview as a thread of this process and keep no
+# spare processes warm. The load check is off because one shared CPU always looks busy.
+if os.getenv("VIVA_SINGLE_SERVICE"):
+    server = AgentServer(job_executor_type=JobExecutorType.THREAD, num_idle_processes=0, load_threshold=float("inf"))
+else:
+    server = AgentServer()
 # Seconds of checkpoint silence before the worker writes a keep-alive. Turn checkpoints
 # count, so a flowing conversation writes almost no extra rows. sessions.STALE is three beats.
 HEARTBEAT = 5

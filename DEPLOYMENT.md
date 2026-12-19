@@ -1,6 +1,10 @@
 # Hosting Viva
 
-The repository contains a pilot configuration. No services are provisioned by running the local tests. The [Render blueprint](render.yaml) specifies **paid** plans for the API, voice worker, evaluation worker and database. Review the provider’s cost estimate and available memory before applying it. The selected sizes have not been load-tested. [Blueprint reference](https://render.com/docs/blueprint-spec) · [Render pricing](https://render.com/pricing)
+The [Render blueprint](render.yaml) uses **free** plans: one web service and one PostgreSQL database. Render has no free background workers, so with `VIVA_SINGLE_SERVICE=1` the web service also runs the voice worker and the evaluation loop. This is for a demo, not for load.
+
+- The service sleeps after 15 minutes without requests. The first visit after that takes about a minute, and the voice worker is offline until it wakes.
+- It has 512 MB of memory and a fraction of a CPU. Run one interview at a time. It has not been load-tested.
+- The free database is deleted after 30 days.
 
 ## 1. Keep the hosted interview queue separate
 
@@ -8,20 +12,22 @@ Use a separate LiveKit project for the hosted environment. Two workers registere
 
 ## 2. Deploy the backend
 
-Connect the repository on Render and select the root `render.yaml`. Review the service names, region and plans. Use the directory `server` for each Python service. Automatic deploys are disabled. Set secrets through the hosting dashboard and keep them out of Git, screenshots, browser variables and logs.
+Connect the repository on Render as a Blueprint and select the root `render.yaml`. Automatic deploys are disabled. Enter the secrets when prompted and keep them out of Git, screenshots, browser variables and logs. All of them belong to the single `viva-api` service.
 
-| Setting | Where it belongs |
+| Setting | Purpose |
 | --- | --- |
-| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | API, referenced by voice worker |
-| `GROQ_API_KEY`, `GEMINI_API_KEY` | API, referenced by both workers |
-| `GNANI_API_KEY` | Voice worker only |
-| `DATABASE_URL` | Internal PostgreSQL connection generated for all three services |
-| `VIVA_ENV=production` | All three services |
-| `RECRUITER_INVITE_CODE` | Generated on the API. Share only with people authorized to register. Rotate after onboarding. |
+| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Audio rooms and agent dispatch |
+| `GNANI_API_KEY` | Speech to text and text to speech |
+| `GROQ_API_KEY`, `GEMINI_API_KEY` | Model providers. To use only one, remove the other from the template. |
+| `DATABASE_URL` | Filled in from the database |
+| `VIVA_ENV=production`, `VIVA_SINGLE_SERVICE=1` | Set by the template |
+| `RECRUITER_INVITE_CODE` | Generated. Share only with people authorized to register. |
 
-The template prompts for both model keys. To use only one, remove the unused provider and its references from the template. Optional recording needs the same private `RECORDING_S3_*` settings on the API and voice worker. Without them the consent page omits recording. Start with recording disabled.
+Optional recording needs the private `RECORDING_S3_*` settings. Without them the consent page omits recording. Start with recording disabled.
 
-The API runs `python -m alembic upgrade head` before deployment. Check `/health` and `/ready` on the API origin. Both should return HTTP 200. If a worker started before the migration, restart it after readiness passes. Confirm the LiveKit worker registered and the evaluation worker stays running. The API root and interactive docs are disabled in production.
+The start command runs `python -m alembic upgrade head` and then the API. Check `/health` and `/ready` on the API origin. Both should return HTTP 200. Confirm in LiveKit that a worker named `viva-interview` registered. The API root and interactive docs are disabled in production.
+
+**Moving to paid plans.** Remove `VIVA_SINGLE_SERVICE`, and add two `worker` services with `rootDir: server`: `python -m agent.worker start` for voice (with `GNANI_API_KEY` and the LiveKit and model keys) and `python -m eval_jobs` for evaluation (with the model keys). Both need `DATABASE_URL` and `VIVA_ENV=production`.
 
 ## 3. Connect the frontend
 
@@ -36,7 +42,7 @@ Use a synthetic role and separate browser profiles. The first three checks requi
 - [ ] Create a two-minute role manually with one competency. Open the candidate link and check consent and microphone permission. Confirm another recruiter cannot access the report.
 - [ ] Start one interview. Give a vague answer, interrupt with a repeat request, then answer concretely. Confirm another prompt never exposes a scoring anchor.
 - [ ] Refresh mid-answer and resume in the same profile. Disconnect the candidate device for ten seconds and reconnect. Check that finalized turns appear once and remaining time is sensible. Unfinished speech may need repeating.
-- [ ] In a staging-only session, redeploy the voice worker. Confirm the existing job drains or a replacement resumes from a checkpoint within three minutes. Inspect the timeline for stale or duplicate turns.
+- [ ] In a staging-only session, redeploy the service. Confirm the existing job drains or a replacement resumes from a checkpoint within three minutes. Inspect the timeline for stale or duplicate turns.
 - [ ] Check evidence, flags, the recruiter decision and Ops timing. If recording was explicitly enabled and consented to, verify quote playback and expiring links. Test the 15-minute speech session rollover separately before allowing long interviews.
 
 ## Limits and rollback

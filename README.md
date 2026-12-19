@@ -150,7 +150,7 @@ The suite runs without API credits. It covers checkpointing and recovery, stale-
 
 ## Deployment
 
-`render.yaml` defines the API, interview worker, evaluation worker and PostgreSQL. The frontend deploys to Vercel with `web/` as the root directory and `VIVA_API_URL` pointing at the API. See [DEPLOYMENT.md](DEPLOYMENT.md) for the steps and the hosted acceptance checklist.
+`render.yaml` deploys to Render free plans: one web service that runs the API, the interview worker and the evaluation loop together, plus PostgreSQL. On paid plans the two workers run as separate services. The frontend deploys to Vercel with `web/` as the root directory and `VIVA_API_URL` pointing at the API. See [DEPLOYMENT.md](DEPLOYMENT.md) for the steps and the hosted acceptance checklist.
 
 ## Limitations
 

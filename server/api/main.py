@@ -1,5 +1,6 @@
 import asyncio
 import os
+import sys
 from collections import deque
 from time import monotonic
 from contextlib import asynccontextmanager, suppress
@@ -27,17 +28,36 @@ async def cleanup():
         await asyncio.sleep(5)
 
 
+async def voice_worker():
+    while True:
+        process = await asyncio.create_subprocess_exec(sys.executable, "-m", "agent.worker", "start", cwd=ROOT)
+        try:
+            await process.wait()
+        except asyncio.CancelledError:
+            process.terminate()
+            raise
+        emit(None, "voice_worker_exit", code=process.returncode)
+        await asyncio.sleep(5)
+
+
 @asynccontextmanager
 async def lifespan(app):
     if production and len(os.getenv("RECRUITER_INVITE_CODE", "").strip()) < 16:
         raise RuntimeError("Configure a recruiter invite code of at least 16 characters")
-    task = asyncio.create_task(cleanup())
+    tasks = [asyncio.create_task(cleanup())]
+    if os.getenv("VIVA_SINGLE_SERVICE"):
+        # Free hosting has no background workers, so this one service also evaluates
+        # finished interviews and keeps the voice worker running.
+        import eval_jobs
+        tasks += [asyncio.create_task(eval_jobs.work()), asyncio.create_task(voice_worker())]
     try:
         yield
     finally:
-        task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
+        for task in tasks:
+            task.cancel()
+        for task in tasks:
+            with suppress(asyncio.CancelledError):
+                await task
 
 
 production = os.getenv("VIVA_ENV") == "production"

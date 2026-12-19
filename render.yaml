@@ -1,7 +1,9 @@
-# Pilot template. These are paid plans. Review the estimate before applying.
+# Free template: one web service runs the API, the voice worker and the evaluation loop.
+# Free services sleep after 15 minutes without requests and the free database expires
+# after 30 days. For real traffic, split the workers out again (see DEPLOYMENT.md).
 databases:
   - name: viva-db
-    plan: 0.1c-256mb
+    plan: free
     ipAllowList: []
     databaseName: viva
     user: viva
@@ -11,17 +13,18 @@ services:
     name: viva-api
     runtime: python
     rootDir: server
-    plan: 1c-2g
+    plan: free
     autoDeployTrigger: "off"
-    buildCommand: pip install -r requirements.txt
-    preDeployCommand: python -m alembic upgrade head
-    startCommand: python -m uvicorn api.main:app --host 0.0.0.0 --port $PORT
+    buildCommand: pip install -r requirements.txt && python -m agent.worker download-files
+    startCommand: python -m alembic upgrade head && python -m uvicorn api.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /ready
     envVars:
       - key: PYTHON_VERSION
         value: "3.13.4"
       - key: VIVA_ENV
         value: production
+      - key: VIVA_SINGLE_SERVICE
+        value: "1"
       - key: RECRUITER_INVITE_CODE
         generateValue: true
       - key: DATABASE_URL
@@ -34,59 +37,9 @@ services:
         sync: false
       - key: LIVEKIT_API_SECRET
         sync: false
-      - key: GROQ_API_KEY
-        sync: false
-      - key: GEMINI_API_KEY
-        sync: false
-
-  - type: worker
-    name: viva-voice
-    runtime: python
-    rootDir: server
-    plan: 1c-2g
-    autoDeployTrigger: "off"
-    buildCommand: pip install -r requirements.txt && python -m agent.worker download-files
-    startCommand: python -m agent.worker start
-    envVars:
-      - key: PYTHON_VERSION
-        value: "3.13.4"
-      - key: VIVA_ENV
-        value: production
-      - key: DATABASE_URL
-        fromDatabase:
-          name: viva-db
-          property: connectionString
       - key: GNANI_API_KEY
         sync: false
-      - key: LIVEKIT_URL
-        fromService: {type: web, name: viva-api, envVarKey: LIVEKIT_URL}
-      - key: LIVEKIT_API_KEY
-        fromService: {type: web, name: viva-api, envVarKey: LIVEKIT_API_KEY}
-      - key: LIVEKIT_API_SECRET
-        fromService: {type: web, name: viva-api, envVarKey: LIVEKIT_API_SECRET}
       - key: GROQ_API_KEY
-        fromService: {type: web, name: viva-api, envVarKey: GROQ_API_KEY}
+        sync: false
       - key: GEMINI_API_KEY
-        fromService: {type: web, name: viva-api, envVarKey: GEMINI_API_KEY}
-
-  - type: worker
-    name: viva-evaluation
-    runtime: python
-    rootDir: server
-    plan: 1c-2g
-    autoDeployTrigger: "off"
-    buildCommand: pip install -r requirements.txt
-    startCommand: python -m eval_jobs
-    envVars:
-      - key: PYTHON_VERSION
-        value: "3.13.4"
-      - key: VIVA_ENV
-        value: production
-      - key: DATABASE_URL
-        fromDatabase:
-          name: viva-db
-          property: connectionString
-      - key: GROQ_API_KEY
-        fromService: {type: web, name: viva-api, envVarKey: GROQ_API_KEY}
-      - key: GEMINI_API_KEY
-        fromService: {type: web, name: viva-api, envVarKey: GEMINI_API_KEY}
+        sync: false
