@@ -18,6 +18,8 @@
 
 > **About the live demo.** The live site runs on free hosting: the frontend on Vercel and the whole backend on a single Render free instance with 512 MB of memory. The landing page, recruiter workspace, interview setup, consent flow and architecture page work there. A live voice interview may not: the API and the voice worker share that one small instance, and it can run out of memory and restart when an interview starts. The first request after 15 idle minutes also takes about a minute while the instance wakes up. This is a limit of the free hosting, not of the application. The demo video shows a complete interview, and [Run locally](#run-locally) gives the full experience. A production deployment runs the API, the voice worker and the evaluation worker as separate, properly sized services, as described under [Deployment](#deployment).
 
+> **Demo login.** Creating a recruiter account needs an invite code, so a shared reviewer account is set up on the live site. Sign in at [viva-interviewer-one.vercel.app/login](https://viva-interviewer-one.vercel.app/login) with the email `reviewer@example.com` and the password `viva-reviewer-2026`. It is a throwaway account that holds only demo data.
+
 Viva runs structured first-round interviews over live voice. A recruiter defines a role and a rubric and shares a link. The candidate talks to an AI interviewer in the browser. The recruiter then gets a report in which every score is backed by quotes that have been checked against the transcript, and makes the final call.
 
 ## What it does
