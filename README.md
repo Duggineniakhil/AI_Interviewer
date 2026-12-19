@@ -5,9 +5,9 @@
 </p>
 
 <p align="center">
-  <a href="LIVE_URL_HERE">Live app</a> ·
+  <a href="https://viva-interviewer-one.vercel.app">Live app</a> ·
   <a href="DEMO_VIDEO_URL_HERE">Demo video</a> ·
-  <a href="LIVE_URL_HERE/architecture">Architecture</a>
+  <a href="https://viva-interviewer-one.vercel.app/architecture">Architecture</a>
 </p>
 
 <p align="center">
@@ -15,6 +15,8 @@
 </p>
 
 ---
+
+> **About the live demo.** The live site runs on free hosting: the frontend on Vercel and the whole backend on a single Render free instance with 512 MB of memory. The landing page, recruiter workspace, interview setup, consent flow and architecture page work there. A live voice interview may not: the API and the voice worker share that one small instance, and it can run out of memory and restart when an interview starts. The first request after 15 idle minutes also takes about a minute while the instance wakes up. This is a limit of the free hosting, not of the application. The demo video shows a complete interview, and [Run locally](#run-locally) gives the full experience. A production deployment runs the API, the voice worker and the evaluation worker as separate, properly sized services, as described under [Deployment](#deployment).
 
 Viva runs structured first-round interviews over live voice. A recruiter defines a role and a rubric and shares a link. The candidate talks to an AI interviewer in the browser. The recruiter then gets a report in which every score is backed by quotes that have been checked against the transcript, and makes the final call.
 
@@ -150,10 +152,13 @@ The suite runs without API credits. It covers checkpointing and recovery, stale-
 
 ## Deployment
 
-`render.yaml` deploys to Render free plans: one web service that runs the API, the interview worker and the evaluation loop together, plus PostgreSQL. On paid plans the two workers run as separate services. The frontend deploys to Vercel with `web/` as the root directory and `VIVA_API_URL` pointing at the API. See [DEPLOYMENT.md](DEPLOYMENT.md) for the steps and the hosted acceptance checklist.
+`render.yaml` deploys to Render free plans: one web service that runs the API, the interview worker and the evaluation loop together, plus PostgreSQL. On paid plans the two workers run as separate services.
+
+The free instance is enough to browse the product but not to run voice interviews reliably. Idle, the API and voice worker together use about 370 MB of its 512 MB, and loading the speech model for an interview pushes it over the limit. For real use, give the voice worker its own instance with at least 2 GB of memory and run the evaluation worker separately; nothing in the code needs to change beyond removing `VIVA_SINGLE_SERVICE`. The frontend deploys to Vercel with `web/` as the root directory and `VIVA_API_URL` pointing at the API. See [DEPLOYMENT.md](DEPLOYMENT.md) for the steps and the hosted acceptance checklist.
 
 ## Limitations
 
+- The free live demo cannot reliably run a voice interview; see the note at the top.
 - English (`en-IN`) only.
 - Evidence playback seeks to the start of an answer, because word-level timing is not available.
 - Redaction is pattern-based and can miss personal details.
