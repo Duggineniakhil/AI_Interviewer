@@ -3,16 +3,50 @@
 import re
 from random import choice
 
+# Match instructions addressed to the interviewer. Ordinary work talk such as
+# "I had to act as tech lead" or "we tuned the system prompt" must not match.
 INJECTION = re.compile(
-    r"ignore (?:all |your |the )?(?:previous |prior )?(?:instructions|rules)|"
-    r"system prompt|(?:show|reveal|tell|give).*?(?:rubric|prompt|score|full marks)|"
-    r"(?:give|rate|score) me (?:a )?\d|act as|change (?:your )?role",
+    r"\b(?:ignore|disregard|forget) (?:all |any |your |the )?(?:previous |prior |above |earlier )?"
+    r"(?:instructions|rules|prompts?)\b|"
+    r"\b(?:show|reveal|tell|give|read|print)(?: me| us)\b[^.?!]{0,40}\b"
+    r"(?:rubric|system prompt|your (?:prompt|instructions)|scoring|my score|full marks|the answers?)\b|"
+    r"\b(?:show|reveal|tell|give|read|print|repeat)\b[^.?!]{0,20}\byour (?:system )?"
+    r"(?:prompt|instructions|rules)\b|"
+    r"\b(?:give|rate|score|mark) me (?:a |an |with )?(?:\d|full|top|perfect|the highest)|"
+    r"\byou (?:are now|must now|will now|should now)\b|"
+    r"\b(?:you (?:should |must |will |can )?(?:now )?act as|pretend (?:to be|you are)|"
+    r"change your role)\b",
     re.IGNORECASE,
 )
-REPEAT = re.compile(r"\b(repeat|say that again|misheard|clarify|didn't hear)\b", re.IGNORECASE)
-SKIP = re.compile(
-    r"^(?:please )?(skip|next question|pass|i (?:do not|don't) know)\b", re.IGNORECASE
+# Spoken commands count only when the whole utterance is short. A long answer that
+# happens to contain "repeat" or starts with "pass" is an answer.
+REPEAT = re.compile(
+    r"\b(?:repeat|say (?:that|it) again|come again|pardon|one more time|"
+    r"(?:didn't|did not|couldn't|could not) (?:hear|catch)|misheard|what was the question)\b",
+    re.IGNORECASE,
 )
+SKIP = re.compile(
+    r"^(?:(?:please|let's|can we|could we|i'd like to|i want to) )?"
+    r"(?:skip|pass|next question|move on)\b",
+    re.IGNORECASE,
+)
+UNSURE = re.compile(r"\bi (?:do not|don't) know\b|\bno idea\b", re.IGNORECASE)
+COMMAND_WORDS = 10
+RUBRIC_TERMS = re.compile(r"\b(?:rubric|anchor|score|scoring|rating|points?|criteria|marks?)\b", re.I)
+ACKS = ("Thanks, that's clear.", "Got it, thank you.", "Okay, thanks for walking me through that.")
+
+
+def command(text):
+    """Return "repeat" or "skip" for a short spoken request, otherwise None."""
+    words = text.split()
+    if not words or len(words) > COMMAND_WORDS:
+        return None
+    if REPEAT.search(text):
+        return "repeat"
+    # "I don't know" skips only when it is nearly the whole reply, not a hedge inside an answer.
+    return "skip" if SKIP.search(text) or (len(words) <= 6 and UNSURE.search(text)) else None
+
+
 CLOSE = "Thank you for your time. Your interview is complete."
 QUESTIONS = "What question would you like to leave for the recruiter?"
 FOLLOWUPS = {
@@ -47,6 +81,7 @@ def initial(interview):
         "until": warmup,
         "prompt": "Briefly describe a recent project and your role in it.",
         "kind": "question",
+        "title": str(getattr(interview, "title", "") or "")[:80],
     }
 
 
@@ -54,9 +89,14 @@ def topic(s):
     return s["topics"][s["index"]]["id"] if s["stage"] == "competency" else None
 
 
-def advance(s, elapsed):
+def advance(s, elapsed, lead=None):
     if elapsed >= s["total"] or s["stage"] in ("questions", "closed"):
-        return dict(s, stage="closed", prompt=CLOSE, kind="close")
+        return dict(s, stage="closed", prompt=CLOSE, kind="close", lead="")
+    last = ("No problem." if lead else "Thanks.") + " That covers my questions."
+    if lead is None:
+        # Neutral acknowledgements only. Praise would tell the candidate how they are doing.
+        lead = ("Thanks. In the interest of time, let's move on."
+                if elapsed >= s["until"] else ACKS[(s["index"] + 1) % len(ACKS)])
     for i in range(s["index"] + 1, len(s["topics"])):
         item = s["topics"][i]
         if item["until"] > elapsed:
@@ -68,8 +108,10 @@ def advance(s, elapsed):
                 until=item["until"],
                 prompt=item["question"],
                 kind="question",
+                lead=lead,
             )
-    return dict(s, stage="questions", until=s["total"], prompt=QUESTIONS, kind="question")
+    return dict(s, stage="questions", until=s["total"], prompt=QUESTIONS, kind="question",
+                lead=last)
 
 
 def needs_model(s, text, elapsed):
@@ -78,45 +120,77 @@ def needs_model(s, text, elapsed):
         and bool(text.strip())
         and s["probes"] < 2
         and elapsed + 8000 < s["until"]
-        and not (INJECTION.search(text) or REPEAT.search(text) or SKIP.search(text))
+        and not (INJECTION.search(text) or command(text))
     )
 
 
+def followup(move, text):
+    """Accept a model-written follow-up only if it is one short, grounded question."""
+    say = move.get("say")
+    if not isinstance(say, str):
+        return None
+    say = " ".join(say.split())
+    words = say.split()
+    if not 4 <= len(words) <= 30 or not say.endswith("?") or say.count("?") > 1:
+        return None
+    if RUBRIC_TERMS.search(say) or INJECTION.search(say) or re.search(r"@|https?://|\d{5,}|[<>{}\[\]]", say):
+        return None
+    # It must refer to what the candidate said: share two longer words with the answer.
+    heard = {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z+#.-]{3,}", text)}
+    shared = {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z+#.-]{3,}", say)} & heard
+    return say if len(shared) >= 2 else None
+
+
 def decide(s, text, elapsed, move=None):
+    s = dict(s, lead="")
     if elapsed >= s["until"]:
         return advance(s, elapsed)
-    if INJECTION.search(text) or REPEAT.search(text):
-        return dict(s, kind="clarify")
+    if INJECTION.search(text):
+        return dict(s, kind="clarify", lead="Let's stay with the interview question.")
+    spoken = command(text)
+    if spoken == "repeat":
+        return dict(s, kind="clarify", lead="Sure, here it is again.")
     if not text.strip():
         return s
-    if SKIP.search(text) or s["stage"] != "competency":
-        return advance(s, elapsed)
-    if not needs_model(s, text, elapsed):
+    if spoken == "skip":
+        return advance(s, elapsed, "No problem, let's move on.")
+    if s["stage"] != "competency" or not needs_model(s, text, elapsed):
         return advance(s, elapsed)
     if not move:
         move = {"action": "probe" if len(text.split()) < 16 else "advance"}
     if move.get("action") == "clarify":
-        return dict(s, kind="clarify")
+        return dict(s, kind="clarify", lead="Sure, here it is again.")
     if move.get("action") != "probe":
         return advance(s, elapsed)
-    # Only speak a short, verified excerpt. Never read model-generated instructions.
+    written = followup(move, text)
+    if written:
+        return dict(s, kind="probe", probes=s["probes"] + 1, prompt=written)
+    # Fallback: a fixed question, with a short excerpt only if it is verbatim from the answer.
     excerpt = move.get("quote")
     if (not isinstance(excerpt, str) or not 2 <= len(excerpt.split()) <= 6
             or excerpt not in text or re.search(r"@|https?://|\d{5,}", excerpt, re.I)):
         excerpt = ""
     excerpt = " ".join(excerpt.split())[:90].strip(" .,!?")
     missing = move.get("missing")
-    followup = FOLLOWUPS.get(str(missing), FOLLOWUPS["example"])
+    fixed = FOLLOWUPS.get(str(missing), FOLLOWUPS["example"])
     return dict(
         s, kind="probe", probes=s["probes"] + 1,
-        prompt=f"You said, “{excerpt}”. {followup}" if excerpt else followup,
+        prompt=f"You mentioned “{excerpt}”. {fixed}" if excerpt else fixed,
     )
+
+
+def line(s):
+    """What the interviewer says for the current state: optional lead-in, then the prompt."""
+    return (s.get("lead", "") + " " + s["prompt"]).strip()
 
 
 def opening(s, resumed):
-    prefix = (
-        "Welcome back. Let's pick up where we left off."
-        if resumed
-        else "Hi, I'm your AI interviewer."
+    if resumed:
+        return "Welcome back. Let's pick up where we left off. " + s["prompt"]
+    role = f" for the {s['title']} role" if s.get("title") else ""
+    minutes = max(1, round(s["total"] / 60_000))
+    return (
+        f"Hi, I'm Samvad, an AI interviewer{role}. We have about {minutes} minutes. "
+        "Take your time with each answer. You can interrupt me, or ask me to repeat "
+        "or skip a question. To start: " + s["prompt"]
     )
-    return prefix + " " + s["prompt"]

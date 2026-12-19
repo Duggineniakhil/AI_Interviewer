@@ -22,7 +22,12 @@ PERSONAL = re.compile(
     r"(?:a (?:man|woman)\b|(?:from|in)\s+[^.!?;,]+|\d{1,3}(?: years old)?\b)",
     re.I,
 )
-IDENTITY_TERMS = re.compile(r"\b(?:he|she|him|her|his|hers|mr|mrs|ms|male|female)\b", re.I)
+# Titles only. Third-person pronouns usually describe colleagues; redacting them made
+# those answers unquotable and removed valid evidence.
+IDENTITY_TERMS = re.compile(r"\b(?:mr|mrs|ms|miss)\b\.?", re.I)
+
+
+FIRST_PERSON = re.compile(r"\b(?:i|i'm|i've|i'd|my|me|we|we've|we'd|our|us)\b", re.I)
 
 
 def redact(text, name, email):
@@ -77,7 +82,8 @@ def verify(rows, candidate_turns, topics):
     return evidence
 
 
-def scores(rows, evidence):
+def scores(rows, evidence, turns=()):
+    said = {t["id"]: t["text"] for t in turns}
     result = {}
     for row in rows:
         if not isinstance(row, dict) or not isinstance(row.get("id"), str):
@@ -91,8 +97,11 @@ def scores(rows, evidence):
             continue
         if not all(isinstance(c, str) and c in allowed for c in citations):
             continue
+        # A higher score needs a first-person account somewhere in the cited answers.
+        # "We" counts: penalising team phrasing is a speaking-style bias, and ownership
+        # is probed live by the interviewer.
         if score > 2 and not any(
-            re.search(r"\b(?:i|my)\b", allowed[c]["quote"], re.I) for c in citations
+            FIRST_PERSON.search(said.get(allowed[c]["turn_id"], allowed[c]["quote"])) for c in citations
         ):
             continue
         result[key] = {
@@ -181,7 +190,7 @@ async def evaluate(data, model):
                 '{"items":[{"id":"...","score":1,"citations":["..."],"rationale":"..."}]}.',
                 inputs,
             )
-            runs.append(scores(raw, evidence))
+            runs.append(scores(raw, evidence, turns))
     else:
         runs = [{}, {}]
     results = []
