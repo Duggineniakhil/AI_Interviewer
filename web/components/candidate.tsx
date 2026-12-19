@@ -12,7 +12,7 @@ export type CandidateAuth = {id: string; token: string; title: string; duration_
 export type CandidateState = {status: SessionStatus; consented: boolean; elapsed_active_ms: number; duration_min?: number; section?: number | null; sections?: number};
 
 function stored(slug:string): CandidateAuth | null {
-  try {return JSON.parse(localStorage.getItem("samvad:"+slug)||"null");} catch {return null;}
+  try {return JSON.parse(localStorage.getItem("viva:"+slug)||"null");} catch {return null;}
 }
 
 export function CandidateFlow({slug,stage}: {slug:string; stage:string}) {
@@ -58,7 +58,7 @@ export function CandidateFlow({slug,stage}: {slug:string; stage:string}) {
     try {
       if (stage==="entry" && invite) {
         const data=await api<{id:string;token:string}>("public/"+encodeURIComponent(slug)+"/sessions",{body:{name:fields.get("name"),email:fields.get("email")}});
-        localStorage.setItem("samvad:"+slug,JSON.stringify({...data,title:invite.title,duration_min:invite.duration_min}));
+        localStorage.setItem("viva:"+slug,JSON.stringify({...data,title:invite.title,duration_min:invite.duration_min}));
         router.push(path+"/consent");
       } else if (auth && invite) {
         await api("sessions/"+auth.id+"/consent",{token:auth.token,body:{accepted:true,version:invite.version,record:fields.get("record")==="on"}});

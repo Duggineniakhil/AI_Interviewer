@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 tmp = tempfile.TemporaryDirectory()
 os.environ.update(
     DATABASE_URL="sqlite:///" + tmp.name + "/test.sqlite",
-    SAMVAD_ENV="test",
+    VIVA_ENV="test",
     RECRUITER_INVITE_CODE="",
     LIVEKIT_URL="wss://test.invalid",
     LIVEKIT_API_KEY="test",

@@ -93,8 +93,10 @@ export function VoiceRoom({auth,initial,path}: {auth:CandidateAuth; initial:Cand
         }
       } catch(err) {if (current===connection.current) setError(errorText(err));}
       finally {checking=false;}
-    },2500);
-    return ()=>clearInterval(timer);
+    },4000);
+    // The server clock is read every four seconds. Count locally in between so the timer stays smooth.
+    const second=setInterval(()=>{if(connection.current?.generation)setElapsed(value=>value+1000);},1000);
+    return ()=>{clearInterval(timer);clearInterval(second);};
   },[active,call,disconnect,path,router]);
 
   async function join() {
@@ -167,7 +169,7 @@ export function VoiceRoom({auth,initial,path}: {auth:CandidateAuth; initial:Cand
   const speaking=!active||status!=="Connected"?status:agent==="speaking"?"Interviewer speaking":muted?"Microphone muted":speakers.user>.02?"You’re speaking":agent==="thinking"?"Interviewer thinking":"Listening";
   const motionLevel=Math.max(speakers.agent,muted?0:speakers.user);
   return <main className="voice-room product">
-    <header className="room-top"><div><p className="eyebrow">SAMVAD VOICE INTERVIEW</p><strong>{auth.title}</strong>{section && sections ? <p className="room-section">Section {section} of {sections}</p> : null}</div><div><p className="mono">{clock(elapsed)} / {clock(total)}</p><progress aria-label="Interview time elapsed" max={total} value={Math.min(elapsed,total)}/></div></header>
+    <header className="room-top"><div><p className="eyebrow">VIVA VOICE INTERVIEW</p><strong>{auth.title}</strong>{section && sections ? <p className="room-section">Section {section} of {sections}</p> : null}</div><div><p className="mono">{clock(elapsed)} / {clock(total)}</p><progress aria-label="Interview time elapsed" max={total} value={Math.min(elapsed,total)}/></div></header>
     <div ref={container}/>
     <section className="room-center">
       {!active && <VoicePhoto photo="headphones" label="Voice only · No camera"/>}

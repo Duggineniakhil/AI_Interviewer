@@ -8,7 +8,8 @@ from eval_jobs import enqueue
 from telemetry import emit
 
 GRACE = 180_000
-STALE = 12_000
+# Three missed worker heartbeats (see agent.worker.HEARTBEAT).
+STALE = 15_000
 TERMINAL = {"completed", "abandoned"}
 
 

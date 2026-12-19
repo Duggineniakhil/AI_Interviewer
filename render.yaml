@@ -1,14 +1,14 @@
 # Pilot template. These are paid plans. Review the estimate before applying.
 databases:
-  - name: samvad-db
+  - name: viva-db
     plan: 0.1c-256mb
     ipAllowList: []
-    databaseName: samvad
-    user: samvad
+    databaseName: viva
+    user: viva
 
 services:
   - type: web
-    name: samvad-api
+    name: viva-api
     runtime: python
     rootDir: server
     plan: 1c-2g
@@ -20,13 +20,13 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: "3.13.4"
-      - key: SAMVAD_ENV
+      - key: VIVA_ENV
         value: production
       - key: RECRUITER_INVITE_CODE
         generateValue: true
       - key: DATABASE_URL
         fromDatabase:
-          name: samvad-db
+          name: viva-db
           property: connectionString
       - key: LIVEKIT_URL
         sync: false
@@ -40,7 +40,7 @@ services:
         sync: false
 
   - type: worker
-    name: samvad-voice
+    name: viva-voice
     runtime: python
     rootDir: server
     plan: 1c-2g
@@ -50,27 +50,27 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: "3.13.4"
-      - key: SAMVAD_ENV
+      - key: VIVA_ENV
         value: production
       - key: DATABASE_URL
         fromDatabase:
-          name: samvad-db
+          name: viva-db
           property: connectionString
       - key: GNANI_API_KEY
         sync: false
       - key: LIVEKIT_URL
-        fromService: {type: web, name: samvad-api, envVarKey: LIVEKIT_URL}
+        fromService: {type: web, name: viva-api, envVarKey: LIVEKIT_URL}
       - key: LIVEKIT_API_KEY
-        fromService: {type: web, name: samvad-api, envVarKey: LIVEKIT_API_KEY}
+        fromService: {type: web, name: viva-api, envVarKey: LIVEKIT_API_KEY}
       - key: LIVEKIT_API_SECRET
-        fromService: {type: web, name: samvad-api, envVarKey: LIVEKIT_API_SECRET}
+        fromService: {type: web, name: viva-api, envVarKey: LIVEKIT_API_SECRET}
       - key: GROQ_API_KEY
-        fromService: {type: web, name: samvad-api, envVarKey: GROQ_API_KEY}
+        fromService: {type: web, name: viva-api, envVarKey: GROQ_API_KEY}
       - key: GEMINI_API_KEY
-        fromService: {type: web, name: samvad-api, envVarKey: GEMINI_API_KEY}
+        fromService: {type: web, name: viva-api, envVarKey: GEMINI_API_KEY}
 
   - type: worker
-    name: samvad-evaluation
+    name: viva-evaluation
     runtime: python
     rootDir: server
     plan: 1c-2g
@@ -80,13 +80,13 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: "3.13.4"
-      - key: SAMVAD_ENV
+      - key: VIVA_ENV
         value: production
       - key: DATABASE_URL
         fromDatabase:
-          name: samvad-db
+          name: viva-db
           property: connectionString
       - key: GROQ_API_KEY
-        fromService: {type: web, name: samvad-api, envVarKey: GROQ_API_KEY}
+        fromService: {type: web, name: viva-api, envVarKey: GROQ_API_KEY}
       - key: GEMINI_API_KEY
-        fromService: {type: web, name: samvad-api, envVarKey: GEMINI_API_KEY}
+        fromService: {type: web, name: viva-api, envVarKey: GEMINI_API_KEY}

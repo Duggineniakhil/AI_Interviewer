@@ -97,7 +97,7 @@ function InterviewerView({ reduced, visible }: { reduced: boolean; visible: bool
       <h3>Live transcript</h3>
       {turns.map((turn,i) => <button type="button" key={turn.time} aria-current={index === i ? "step" : undefined}
         onClick={() => {setAuto(false);setIndex(i);}}>
-        <span>{i % 2 ? "Maya Rao" : "Samvad AI"}<time className="mono">{turn.time}</time></span>
+        <span>{i % 2 ? "Maya Rao" : "Viva AI"}<time className="mono">{turn.time}</time></span>
         {turn.text}
       </button>)}
     </div>
@@ -111,7 +111,7 @@ export default function DashboardTour() {
   const reduced = !!useReducedMotion();
   return <section id="dashboards" className="tour wrap" ref={container} aria-labelledby="tour-title">
     <div className="tour-intro">
-      <div><p className="eyebrow">DASHBOARD PREVIEW</p><h2 id="tour-title">Inside Samvad</h2></div>
+      <div><p className="eyebrow">DASHBOARD PREVIEW</p><h2 id="tour-title">Inside Viva</h2></div>
       <div className="tour-switch" role="group" aria-label="Dashboard view">
         {["Recruiter","Interviewer"].map(view =>
           <button type="button" key={view} aria-pressed={mode===view} onClick={() => setMode(view)}>

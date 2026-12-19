@@ -39,7 +39,7 @@ export default function ScreeningCalculator() {
       <div className="screening-inputs">
         <p className="eyebrow">TIME CALCULATOR</p>
         <h2 id="calculator-heading">What could your team save?</h2>
-        <p>Compare a screening call with the time it takes to review a Samvad report for each candidate.</p>
+        <p>Compare a screening call with the time it takes to review a Viva report for each candidate.</p>
         {fields.map(({ key, label, max }) => {
           const value = values[key];
           const text = key === "candidates" ? String(value) : value + " min";

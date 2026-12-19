@@ -1,6 +1,6 @@
 # AI Voice Interviewer — Build Plan
 
-Working name: **Samvad** ("dialogue"). Change freely; nothing depends on it.
+Name: **Viva - AI Interview Platform** (from "viva voce", an oral examination).
 
 ---
 

@@ -21,7 +21,7 @@ export async function api<T>(path: string, options: {token?: string; body?: unkn
   if (!response.ok) {
     const detail = data?.detail;
     const message = Array.isArray(detail) ? detail.map(x => x.msg).join(". ") : detail;
-    throw new ApiError(typeof message === "string" ? message : "Could not reach Samvad. Please try again.", response.status);
+    throw new ApiError(typeof message === "string" ? message : "Could not reach Viva. Please try again.", response.status);
   }
   return data as T;
 }

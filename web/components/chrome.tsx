@@ -14,7 +14,7 @@ export function VoicePhoto({photo, label}: {photo:string; label:string}) {
 }
 
 export function Wordmark() {
-  return <Link className="wordmark" href="/" aria-label="Samvad home"><span className="brand-mark" aria-hidden="true"><i/><i/><i/></span>Samvad</Link>;
+  return <Link className="wordmark" href="/" aria-label="Viva home"><span className="brand-mark" aria-hidden="true"><i/><i/><i/></span>Viva</Link>;
 }
 
 export function Notice({ children }: {children?: React.ReactNode}) {

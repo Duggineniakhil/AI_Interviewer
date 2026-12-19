@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Samvad · Interview</title>
+<title>Viva · Interview</title>
 <style>
 body{max-width:720px;margin:7vh auto;padding:0 24px;background:#141713;color:#f6f3ee;font:17px/1.6 system-ui}h1{font:normal clamp(36px,7vw,58px) Georgia}small,#state{font:14px monospace;color:#a4d2ba}button,input{border-radius:5px;padding:12px 16px;font:inherit;margin:8px 8px 14px 0}button{cursor:pointer;color:inherit;background:none;border:1px solid #acc3b2}button:disabled{opacity:.45}button.primary{background:#b6dfc7;color:#141713}input:not([type=checkbox]){display:block;width:90%}#log{border-top:1px solid #66746c;margin-top:28px;white-space:pre-wrap}#log p{overflow-wrap:anywhere}.agent{color:#b6dfc7}
 </style>
-<small>SAMVAD / VOICE INTERVIEW</small>
+<small>VIVA / VOICE INTERVIEW</small>
 <h1 id="title">Interview</h1><p id="intro"></p>
 <form id="entry" hidden>
 <label>Full name<input name="name" required autocomplete="name"></label>
@@ -21,7 +21,7 @@ body{max-width:720px;margin:7vh auto;padding:0 24px;background:#141713;color:#f6
 <p id="state" role="status">Loading…</p><div id="log" aria-live="polite"></div>
 <script src="https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.min.js"></script>
 <script>
-const $=id=>document.getElementById(id), slug=location.pathname.split('/').pop(), key='samvad:'+slug;
+const $=id=>document.getElementById(id), slug=location.pathname.split('/').pop(), key='viva:'+slug;
 let auth=JSON.parse(localStorage.getItem(key)), room, mic, generation, poll, recovering=false, busy=false;
 let blurReported=false;
 const message=text=>$('state').textContent=text;

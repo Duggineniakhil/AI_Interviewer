@@ -1,99 +1,155 @@
-# Samvad · Phase 5
+<h1 align="center">Viva - AI Interview Platform</h1>
 
-[Watch the narrated walkthrough](http://127.0.0.1:3000/demo) or open the [MP4](web/public/tour.mp4) with [English captions](web/public/tour.vtt). This illustrated example uses synthetic interview answers. The [deployment guide](DEPLOYMENT.md) covers the Render template, Vercel settings, worker isolation and hosted acceptance checks.
+<p align="center">
+  <strong>AI voice interviews that follow up, with scores you can trace to the candidate's own words.</strong>
+</p>
 
-Explore the [interactive architecture guide](http://127.0.0.1:3000/architecture) for the interview lifecycle, voice timing targets, reconnect behavior, evidence checks and a proposed scaling plan. The guide uses static diagrams and makes no model calls.
+<p align="center">
+  <a href="LIVE_URL_HERE">Live app</a> ·
+  <a href="DEMO_VIDEO_URL_HERE">Demo video</a> ·
+  <a href="LIVE_URL_HERE/architecture">Architecture</a>
+</p>
 
-A local, voice-only interview workspace. The recruiter creates a role, supplies weighted competencies, four scoring anchors and a pool of questions for each, then shares a candidate link. Candidates consent, check their microphone locally, and join a LiveKit room. Recruiters can review transcripts, verify evidence, and log a hiring decision.
+<p align="center">
+  Next.js · FastAPI · PostgreSQL · LiveKit Agents · Gnani STT and TTS
+</p>
 
-## Start locally
+---
 
-Use Python 3.13. In PowerShell from the repository root, prepare the environment once.
+Viva runs structured first-round interviews over live voice. A recruiter defines a role and a rubric and shares a link. The candidate talks to an AI interviewer in the browser. The recruiter then gets a report in which every score is backed by quotes that have been checked against the transcript, and makes the final call.
 
-```powershell
-Set-Location server
+## What it does
+
+**For recruiters**
+- Create an interview from weighted competencies, four scoring anchors per competency and a pool of questions. A model can draft the rubric from a job description for review.
+- Share one link per role and track each candidate's status.
+- Review a report with a suggested outcome, the formula behind it, verified quotes, flags and the full transcript, then record a decision with a note and optional score overrides.
+
+**For candidates**
+- Clear disclosure that the interviewer is an AI, with consent stored on the server before any audio leaves the device. Recording needs separate consent.
+- A microphone check that stays on the device.
+- A live conversation: the interviewer introduces the format, asks follow-ups about details the candidate mentioned, can be interrupted, and will repeat or skip a question on request.
+- Refreshing the page, a dropped connection or a restarted server resumes the interview from the last saved turn.
+
+**For operators**
+- An operations page with p50 and p95 response latency broken down by stage, error and reconnect rates, completion rate and a per-interview timeline.
+- An automated review of the interviewer itself for leading questions, repetition and missed follow-ups.
+
+## How it works
+
+```
+Browser (Next.js) ── HTTPS ──► FastAPI ──► PostgreSQL ◄── Evaluation worker
+       │                          │              ▲
+       │ WebRTC audio             │ dispatch     │ checkpoint after every turn
+       ▼                          ▼              │
+   LiveKit room ◄──────────── Interview worker ──┘
+                               ├─ Gnani Prisma v3.0 (speech to text)
+                               ├─ Groq, with Gemini as fallback (next move)
+                               └─ Gnani Timbre v3.0 (text to speech)
+```
+
+| Component | Role |
+|---|---|
+| `web/` | Next.js app: landing, recruiter workspace, candidate flow, voice room, report, `/ops`, `/architecture` |
+| `server/api/` | FastAPI: auth, interviews, sessions, room tokens, agent dispatch, reports, metrics |
+| `server/agent/` | LiveKit Agents worker that runs one interview per room |
+| `server/director.py` | Interview state machine: stages, time budget, repeat and skip, transitions |
+| `server/sessions.py` | Transactional checkpoints and stale-worker fencing |
+| `server/evaluation.py` | Evidence extraction, quote verification, scoring and recommendation |
+| `server/eval_jobs.py` | Evaluation worker that picks up finished interviews from a job table |
+
+The `/architecture` page walks through the interview lifecycle, a single voice turn, recovery, evaluation and the scaling plan with diagrams.
+
+## Design decisions
+
+**Code owns the structure; the model owns the wording.** A deterministic director controls stages, the time budget per competency and when the interview ends. The model only suggests the next move (advance, probe or clarify) and writes the follow-up question. Code speaks that question only if it is a single short question that refers to the candidate's answer and mentions nothing about scoring. Otherwise a fixed question is used. If both model providers fail, local rules keep the interview going.
+
+**Scores must be earned by evidence.**
+1. Candidate name, email and personal disclosures are redacted before evaluation. The evaluator sees text only, so voice and accent cannot affect a score.
+2. A model proposes verbatim quotes per competency.
+3. Code checks each quote against the source turn and drops any that do not match.
+4. Scoring runs twice on the verified quotes against the four anchors. A gap of more than one point marks the competency for human review. The lower score is used when they agree.
+5. With no verified evidence the result is "insufficient evidence", not a low score.
+6. The advance, hold or reject suggestion is computed by a formula shown on the report. A recruiter always makes the decision.
+
+**Hard to game.** Follow-ups are built from what the candidate just said. Scores above 2 need a first-person account, so listing keywords does not help. The transcript is passed to the evaluator as untrusted data. Attempts to instruct the interviewer are flagged and excluded from evidence. Tab switches and low-confidence transcription are surfaced as flags for review and never change a score automatically.
+
+**Every answer is saved before the next question is chosen.** Checkpoints are transactional and carry a generation number, so a replaced worker or a stale browser tab cannot write into a resumed session. The interview clock counts active time only and pauses while the candidate is disconnected.
+
+**Built to scale out.** The API is stateless. Each interview is an isolated worker job whose state lives in PostgreSQL, so any worker can resume any session. Section deadlines are tracked in memory and a live interview writes at most one keep-alive row every five seconds. Evaluation runs in a separate worker. The architecture page covers the path to 10,000 concurrent interviews and what has not been load-tested.
+
+## Gnani integration
+
+Speech to text uses Prisma v3.0 over streaming WebSocket with `en-IN`, and text to speech uses Timbre v3.0 over WebSocket, both through the official `livekit-plugins-gnani` package. No fallback speech provider was needed.
+
+| Behaviour | How it is handled |
+|---|---|
+| STT returns final transcripts only | Barge-in is driven by local voice activity detection; captions appear per utterance |
+| STT sessions close after 15 minutes | The plugin reconnects on its own; interviews are not limited by it |
+| End of turn is decided by silence | Minimum silence is raised to 700 ms so a pause mid-thought does not cut the candidate off |
+| Technical vocabulary | Role terms are passed as key terms so words like "cache" and "Kubernetes" transcribe correctly |
+| Concurrency is capped per plan | Listed as the first quota to raise in the scaling plan |
+
+## Run locally
+
+Requirements: Python 3.13, Node.js 22, and accounts for LiveKit Cloud, Gnani, and Groq or Gemini.
+
+```bash
+# Backend
+cd server
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-if (!(Test-Path .env)) { Copy-Item .env.example .env }
+.venv/Scripts/python -m pip install -r requirements.txt   # macOS/Linux: .venv/bin/python
+cp .env.example .env                                      # then fill in the keys
+.venv/Scripts/python -m alembic upgrade head
+.venv/Scripts/python -m uvicorn api.main:app --port 8000
 ```
 
-Set the LiveKit URL, key and secret, Gnani key, and at least one of GROQ_API_KEY or GEMINI_API_KEY in server/.env. Keep the file private. Run the API and worker against the same database. Configuration precedence is process environment, server/.env, then server/.local/database.env. Without DATABASE_URL, a local SQLite file is used for development. For PostgreSQL use a dedicated database and the URL format in .env.example.
+In two more terminals, from `server/`:
 
-On this workstation a private PostgreSQL 18 cluster under server/.local/pg uses loopback port 5439. It runs independently of the Windows PostgreSQL service. After a reboot start it from server before applying migrations.
-
-```powershell
-$pg = 'C:\Program Files\PostgreSQL\18\bin\pg_ctl.exe'
-& $pg -D .local/pg status
-if ($LASTEXITCODE -eq 3) { & $pg -D .local/pg -l .local/pg.log -o "-p 5439 -h 127.0.0.1" start }
+```bash
+.venv/Scripts/python -m agent.worker dev    # interview worker
+.venv/Scripts/python -m eval_jobs           # evaluation worker
 ```
 
-From server, apply the migration and run the API.
-
-```powershell
-.\.venv\Scripts\python.exe -m alembic upgrade head
-.\.venv\Scripts\python.exe -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+```bash
+# Frontend
+cd web
+npm ci
+npm run dev
 ```
 
-In a second terminal from server run the named worker.
+Open http://localhost:3000. Without `DATABASE_URL` a local SQLite file is used; set it to a PostgreSQL URL for anything beyond a quick try.
 
-```powershell
-.\.venv\Scripts\python.exe -m agent.worker dev
+| Variable | Purpose |
+|---|---|
+| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Real-time audio rooms and agent dispatch |
+| `GNANI_API_KEY` | Speech to text and text to speech |
+| `GROQ_API_KEY`, `GEMINI_API_KEY` | At least one is required; the other is the fallback |
+| `DATABASE_URL` | PostgreSQL connection string |
+| `RECORDING_S3_*` | Optional private storage for consented audio recordings |
+| `VIVA_ENV`, `RECRUITER_INVITE_CODE` | Production mode and restricted recruiter registration |
+
+## Tests
+
+```bash
+cd server
+.venv/Scripts/python -m unittest discover -s tests
 ```
 
-From the repository root, start the Next.js frontend in another terminal.
+The suite runs without API credits. It covers checkpointing and recovery, stale-worker fencing, quote verification, scoring gates, and simulated candidates (strong, vague, rambling, silent, instruction-injecting and keyword-stuffing) run against the real director with a scripted model.
 
-```powershell
-Set-Location web
-npm.cmd ci
-npm.cmd run dev
-```
+## Deployment
 
-Open [Samvad](http://127.0.0.1:3000/) or [API documentation](http://127.0.0.1:8000/docs). The frontend proxies API requests to localhost port 8000 by default. Set `SAMVAD_API_URL` before building or starting the development server to point it at another backend. Local links only work on this machine. Use a separate browser profile for a second candidate on the same role. Stop foreground processes with Ctrl+C. Stop the private database with `& $pg -D .local/pg stop -m fast` after the backend services have stopped.
+`render.yaml` defines the API, interview worker, evaluation worker and PostgreSQL. The frontend deploys to Vercel with `web/` as the root directory and `VIVA_API_URL` pointing at the API. See [DEPLOYMENT.md](DEPLOYMENT.md) for the steps and the hosted acceptance checklist.
 
-## Evaluation and recordings
+## Limitations
 
-From server, run the evaluation worker in a separate terminal.
+- English (`en-IN`) only.
+- Evidence playback seeks to the start of an answer, because word-level timing is not available.
+- Redaction is pattern-based and can miss personal details.
+- Rate limits are per API process, and the 10,000-concurrent plan has not been load-tested.
+- Scheduling, email, applicant tracking integrations, video, coding exercises and identity checks are out of scope.
 
-```powershell
-.\.venv\Scripts\python.exe -m eval_jobs
-```
+## Credits
 
-The worker picks up completed interviews and abandoned interviews with turns. An eligible evaluation makes one evidence extraction request and two independent scoring requests when verified evidence exists. A failing provider can cause one fallback request for that step. A failed job can be retried from the report. Interviews with the earlier consent text generate a report for manual review without sending transcript text to an evaluator.
-
-Set the private S3-compatible storage variables from `server/.env.example` to enable recording with separate candidate consent. LiveKit Egress stores audio-only OGG files. An authenticated recruiter can request five-minute playback URLs. Evidence buttons seek to the start of the underlying turn because word timing is unavailable. Redaction uses pattern matching and can miss personal disclosures. Review reports and apply recruiter judgment before recording a decision.
-
-## Interview operations
-
-Sign in as a recruiter and open [Ops](http://127.0.0.1:3000/ops). The page reads the most recent 50 started sessions owned by that recruiter and refreshes every 30 seconds while visible. The table filter leaves the summary unchanged. No model or audio requests run when viewing Ops. Restart the API, interview worker and evaluator after updating. The existing session events and evaluation reports hold the new fields, so no schema change or historical backfill is required.
-
-- Completion counts completed sessions among completed and abandoned attempts. A candidate ending the call counts as completed even when the assessment is partial. Error and reconnect rates count affected sessions once. Error signals include dispatch, worker, voice and model errors, including recovered model failures, and currently failed evaluations. The time budget uses active time including closing speech and the original role duration.
-- p50 and p95 use nearest rank over available samples only. Response time runs from the candidate’s speech end to the first reply audio reported by LiveKit. Stage timings measure final transcription delay, first content token on the successful model attempt and first synthesized audio byte. Local decisions skip the model. Stage times overlap and exclude some overhead. Talk share uses timed speech spans. Coverage counts distinct competencies with a recorded candidate turn. Dashes indicate missing measurements. Gnani reconnect attempts rely on the pinned plugin’s internal retry log messages.
-- Select **Timeline** for turns, disruptions and quality flags. The evidence extraction request also checks redacted interviewer prompts for leading questions, repetition and missed follow-ups. It adds input tokens without adding a request. Flags must reference actual interviewer turns and stay separate from candidate scoring. Missing consent, no eligible answers, older reports or an invalid review can leave quality checks unavailable. Humans should verify each flag in the report. Time overruns are checked directly against the session clock.
-- The API exposes process liveness at `GET /health` and database readiness at `GET /ready` on port 8000. These probes do not contact voice or model providers. Application telemetry is JSON on stderr with a session ID (null for global maintenance), event name and millisecond timestamp. Framework and SDK logs use their own formats. Restrict access to logs and session identifiers.
-
-## Verify without API credits
-
-From server run the isolated tests. The suite uses a temporary SQLite database and mocks dispatch, voice, and model output.
-
-```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
-.\.venv\Scripts\python.exe -m alembic check
-```
-
-The scenario suite uses a scripted streaming model for strong, vague, rambling, silent, instruction-injecting and keyword-heavy answers. Labeled transcript replays check matching, unsupported scores and deterministic handling of identical model outputs. This does not measure real model variability.
-
-## Optional live checks
-
-From server, `python -m smoke --live` uses provider credits for one synthetic follow-up and one evaluation, normally four model requests. It includes no microphone or stored candidate data. Each step can try a fallback provider. It fails if the follow-up, verified evidence, expected score range or interviewer review is missing. Never add this command to automatic CI.
-
-Register, create an interview and open the candidate link. Only **Start interview** or **Resume interview** connects the microphone to the room. A local check stays on the device. For a short live test choose two minutes and one competency. Test pause, refresh, resume, repeat, skip and end. To test a worker crash, stop the job mid-question, restart the worker, and check the original transcript for duplicate turns. A replacement worker may repeat the open question. Unfinalized speech can be lost.
-
-## Recovery and cost controls
-
-- Each session keeps a fixed rubric and selected questions. Edits apply to new sessions. Closing a role prevents new starts and lets existing sessions resume.
-- The server stores a hash of the candidate's random resume token. The browser stores the token locally. Clearing site data removes access. Recruiter sessions last 24 hours.
-- The worker saves each final answer before choosing the next question. Sequence numbers, row locks and a generation counter prevent an old worker from writing into a resumed session.
-- Heartbeats run every two seconds. A 12-second gap pauses the clock at the last checkpoint. The browser tries one automatic replacement per connection. Manual resume is available within three minutes of the last checkpoint. A sweep marks expired attempts abandoned.
-- The director handles timing, warm-up, repeats, skips, silence prompts and closing locally. For eligible answers it asks Groq for a structured action. On failure Gemini can take over. Failed providers sit out the remaining worker job. Local rules take over if neither responds. Text excerpts are checked against the current answer.
-- A session permits up to ten dispatch reservations, including failed starts. A failed evaluation can be retried until it reaches three attempts. **Draft rubric with AI** makes a single model request when selected. Review the draft before applying it.
-- The production configuration restricts registration and throttles selected routes per process. Use test data during the pilot. Email verification, transcript retention automation, distributed throttling and external alerting remain outside this release.
+Photography from Pexels; photographers are listed on the `/credits` page.

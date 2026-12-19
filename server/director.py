@@ -190,7 +190,7 @@ def opening(s, resumed):
     role = f" for the {s['title']} role" if s.get("title") else ""
     minutes = max(1, round(s["total"] / 60_000))
     return (
-        f"Hi, I'm Samvad, an AI interviewer{role}. We have about {minutes} minutes. "
+        f"Hi, I'm Viva, an AI interviewer{role}. We have about {minutes} minutes. "
         "Take your time with each answer. You can interrupt me, or ask me to repeat "
         "or skip a question. To start: " + s["prompt"]
     )

@@ -1,8 +1,8 @@
 import type { NextConfig } from "next";
 
-const backend = new URL(process.env.SAMVAD_API_URL || "http://127.0.0.1:8000");
-if (process.env.VERCEL && (!process.env.SAMVAD_API_URL || backend.protocol !== "https:")) {
-  throw new Error("Set SAMVAD_API_URL to the HTTPS API origin before deploying.");
+const backend = new URL(process.env.VIVA_API_URL || "http://127.0.0.1:8000");
+if (process.env.VERCEL && (!process.env.VIVA_API_URL || backend.protocol !== "https:")) {
+  throw new Error("Set VIVA_API_URL to the HTTPS API origin before deploying.");
 }
 const config: NextConfig = {
   poweredByHeader: false,

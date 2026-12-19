@@ -135,7 +135,7 @@ def build_session(*, directed=False) -> AgentSession:
     return session
 
 
-@server.rtc_session(agent_name="samvad-spike")
+@server.rtc_session(agent_name="viva-spike")
 async def entrypoint(ctx: JobContext) -> None:
     # Bound the cost of an abandoned browser test even if its tab is suspended.
     deadline = asyncio.get_running_loop().call_later(120, ctx.shutdown, "Voice test complete")

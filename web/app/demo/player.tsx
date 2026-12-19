@@ -12,7 +12,7 @@ export default function Player() {
   const [at, setAt] = useState(0);
   return <div className="tour-film">
     <video controls playsInline preload="metadata" ref={video} src="/tour.mp4"
-      aria-label="Samvad illustrated interview walkthrough" onTimeUpdate={e=>setAt(e.currentTarget.currentTime)}>
+      aria-label="Viva illustrated interview walkthrough" onTimeUpdate={e=>setAt(e.currentTarget.currentTime)}>
       <track kind="captions" src="/tour.vtt" srcLang="en" label="English" default/>
     </video>
     <nav aria-label="Video chapters">

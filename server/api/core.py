@@ -405,7 +405,7 @@ async def dispatch(room, sid, generation):
     async with api.LiveKitAPI() as lk:
         await lk.agent_dispatch.create_dispatch(
             api.CreateAgentDispatchRequest(
-                room=room, agent_name="samvad-interview", metadata=f"{sid}:{generation}"
+                room=room, agent_name="viva-interview", metadata=f"{sid}:{generation}"
             )
         )
 

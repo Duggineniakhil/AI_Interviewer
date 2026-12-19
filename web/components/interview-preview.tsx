@@ -98,7 +98,7 @@ export default function InterviewPreview() {
         <span className="portrait-label">Candidate</span>
       </div>
       <div className="conversation">
-        <div className="caption-label"><span className="speaker-mark" aria-hidden="true"><i/><i/><i/><i/><i/></span>{interviewer ? "Samvad AI" : "Candidate"}</div>
+        <div className="caption-label"><span className="speaker-mark" aria-hidden="true"><i/><i/><i/><i/><i/></span>{interviewer ? "Viva AI" : "Candidate"}</div>
         <div className="spoken">
           <span className="sr-only">{line}</span>
           <span aria-hidden="true">{typed}<span className="caret" data-playing={playing}/></span>

@@ -40,8 +40,8 @@ async def lifespan(app):
             await task
 
 
-production = os.getenv("SAMVAD_ENV") == "production"
-app = FastAPI(title="Samvad interview API", lifespan=lifespan,
+production = os.getenv("VIVA_ENV") == "production"
+app = FastAPI(title="Viva interview API", lifespan=lifespan,
               openapi_url=None if production else "/openapi.json")
 app.include_router(router)
 app.include_router(ops)

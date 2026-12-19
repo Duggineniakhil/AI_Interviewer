@@ -16,7 +16,7 @@ export default function Home() {
     <main>
       <section className="demo-stage">
         <h1>AI interviews that listen<br/><em>and follow up.</em></h1>
-        <p>Samvad asks about the details candidates share and shows you the evidence behind each score.</p>
+        <p>Viva asks about the details candidates share and shows you the evidence behind each score.</p>
         <InterviewPreview/>
         <Link className="watch-tour" href="/demo"><span aria-hidden="true">▶</span> Watch the walkthrough · 3:35</Link>
       </section>

@@ -69,7 +69,7 @@ export function Login() {
 
   return <div className="product"><header className="site-header wrap"><Wordmark/><Link className="button outline" href="/demo">Watch demo ↗</Link></header>
     <main className="entry-wrap wrap">
-    <VoicePhoto photo="recruiter" label="Samvad for recruiters"/>
+    <VoicePhoto photo="recruiter" label="Viva for recruiters"/>
     <div className="entry-copy">
     <p className="eyebrow kicker">RECRUITER WORKSPACE</p>
     <h1 key={String(create)}>{create ? <>Create your <em>account.</em></> : <>Welcome <em>back.</em></>}</h1>
