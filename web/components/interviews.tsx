@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { api, errorText, terminal, type Role, type RoleDetail, type Topic } from "@/lib/api";
@@ -25,14 +26,34 @@ export function Dashboard() {
 
 function DashboardContent({token}: {token: string}) {
   const {value, error} = useResource<Role[]>("interviews", token);
+  const [query,setQuery]=useState("");
+  const [filter,setFilter]=useState("all");
+  const roles=value?.filter(item=>(filter==="all" || item.status===filter) &&
+    item.title.toLowerCase().includes(query.trim().toLowerCase())) ?? [];
   return <>
-    <div className="page-heading"><div><p className="eyebrow kicker">WORKSPACE</p><h1>Interviews</h1></div><Link href="/interviews/new" className="button primary">New interview <span aria-hidden="true">+</span></Link></div>
+    <section className="role-banner">
+      <Image src="/team.jpg" alt="" fill sizes="(max-width:720px) 100vw, 600px" loading="eager"/>
+      <div><p className="eyebrow kicker">RECRUITER WORKSPACE</p>
+        <h1>Your <em>interviews</em></h1>
+        <Link href="/interviews/new" className="button primary"><span aria-hidden="true">+</span> New interview</Link>
+      </div>
+    </section>
     <Notice>{error}</Notice>
     {!value && !error && <p role="status">Loading interviews…</p>}
-    {value?.length === 0 && <div className="empty"><h2>No interviews yet</h2><p>Create a role and define the competencies you’ll assess.</p></div>}
-    {!!value?.length && <div className="role-list">
-      {value.map(item => <Link href={"/interviews/" + item.id} className="role-row" key={item.id}><div><h2>{item.title}</h2><p>{item.duration_min} minute voice interview</p></div><Status value={item.status}/><span aria-hidden="true">↗</span></Link>)}
-    </div>}
+    {value?.length === 0 && <div className="empty"><h2>Set up your first role</h2><p>Choose the skills to assess, add questions and share the interview link.</p><Link className="text-link" href="/demo">Watch the walkthrough →</Link></div>}
+    {!!value?.length && <>
+      <div className="role-tools">
+        <div role="group" aria-label="Interview status">{["all","open","closed"].map(key=>
+          <button key={key} aria-pressed={filter===key} onClick={()=>setFilter(key)}>{key} <span>{key==="all"?value.length:value.filter(r=>r.status===key).length}</span></button>)}</div>
+        <input type="search" aria-label="Search interviews" placeholder="Search interviews" value={query} onChange={e=>setQuery(e.target.value)}/>
+      </div>
+      {!roles.length && <div className="empty">No matching interviews. <button className="text-link" onClick={()=>{setFilter("all");setQuery("");}}>Clear filters</button></div>}
+      <div className="role-list">
+        {roles.map((item,index) => <Link href={"/interviews/" + item.id} className="role-row" key={item.id} style={{animationDelay:Math.min(index,6)*45+"ms"}}>
+          <span className="role-icon" aria-hidden="true"><i/><i/><i/><i/><i/></span>
+          <div><h2>{item.title}</h2><p>{item.duration_min} min · Voice interview</p></div><Status value={item.status}/><span className="role-arrow" aria-hidden="true">→</span></Link>)}
+      </div>
+    </>}
   </>;
 }
 
@@ -56,7 +77,7 @@ function Details({id, token}: {id: string; token: string}) {
     {role.status === "open" && <section className="share"><div><h2>Candidate link</h2><p>Share this link to invite a candidate.</p></div><div className="actions"><Link className="button outline" href={role.share_path} target="_blank">Open link ↗</Link><button className="button primary" onClick={() => copy(role.share_path)}>Copy link</button></div><Notice>{copied}</Notice></section>}
     <div className="section-head"><h2>Candidates <small>{role.candidates.length}</small></h2>{role.candidates.length > 0 && <input aria-label="Search candidates" placeholder="Search candidates" value={search} onChange={e => setSearch(e.target.value)}/>}</div>
     {!candidates.length ? <p className="empty">{search ? "No candidates match your search." : "Candidates appear here after registering."}</p> :
-      <div className="table-scroll"><table><thead><tr><th>Candidate</th><th>Status</th><th>Review</th></tr></thead><tbody>{candidates.map(c => <tr key={c.id}><td><strong>{c.name}</strong><br/><span className="subtle">{c.email}</span></td><td><Status value={c.status}/></td><td><Link className="text-link" href={"/sessions/" + c.id}>{terminal(c.status) ? "Evaluation report" : "Transcript"} ↗</Link></td></tr>)}</tbody></table></div>}
+      <div className="table-scroll people"><table><thead><tr><th>Candidate</th><th>Status</th><th>Review</th></tr></thead><tbody>{candidates.map(c => <tr key={c.id}><td><strong>{c.name}</strong><br/><span className="subtle">{c.email}</span></td><td><Status value={c.status}/></td><td><Link className="text-link" href={"/sessions/" + c.id}>{terminal(c.status) ? "Evaluation report" : "Transcript"} ↗</Link></td></tr>)}</tbody></table></div>}
   </>;
 }
 
@@ -77,6 +98,7 @@ function EditorLoader({id, token}: {id?: string; token: string}) {
 function Editor({data, token}: {data?: RoleDetail; token: string}) {
   const router = useRouter();
   const [topics, setTopics] = useState<Topic[]>(() => data?.rubric || [blankTopic()]);
+  const totalWeight = Math.max(1,topics.reduce((sum,item)=>sum+item.weight,0));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [drafting, setDrafting] = useState(false);
@@ -114,7 +136,7 @@ function Editor({data, token}: {data?: RoleDetail; token: string}) {
   }
   return <>
     <Link className="back" href={data ? "/interviews/" + data.id : "/dashboard"}>← Back</Link>
-    <div className="page-heading"><h1>{data ? "Edit interview" : "New interview"}</h1></div>
+    <div className="page-heading"><h1>{data ? "Edit" : "New"} <em>interview</em></h1></div>
     <form ref={form} onSubmit={save} className="form-layout">
       <section className="paper stack"><h2>Role details</h2>
         <label>Role title<input name="title" required maxLength={500} defaultValue={data?.title} placeholder="Backend engineer"/></label>
@@ -127,7 +149,9 @@ function Editor({data, token}: {data?: RoleDetail; token: string}) {
       </section>
       <section className="stack"><div className="section-head"><h2>Competencies</h2><button type="button" className="button outline" disabled={topics.length >= 12} onClick={() => setTopics([...topics,blankTopic()])}>Add competency</button></div>
         <p className="subtle">Weights divide interview time. The interviewer selects one question from each pool.</p>
-        {topics.map((t,i) => <fieldset key={t.id} className="paper stack"><legend>Competency {i+1}</legend>
+        <div className="topic-mix" aria-hidden="true">{topics.map((t,i)=>
+          <span key={t.id} title={(t.name||"Competency "+(i+1))+" · weight "+t.weight} style={{flexGrow:t.weight}}/>)}</div>
+        {topics.map((t,i) => <fieldset key={t.id} className="paper stack"><legend>Competency {i+1} · {Math.round(100*t.weight/totalWeight)}% of topic time</legend>
           <div className="field-pair"><label>Name<input required value={t.name} onChange={e => update(t.id,{name:e.target.value})}/></label><label>Weight<input type="number" required min={1} max={100} value={t.weight || ""} onChange={e => update(t.id,{weight:+e.target.value})}/></label></div>
           <label className="check"><input type="checkbox" checked={t.must_have} onChange={e => update(t.id,{must_have:e.target.checked})}/>Required competency</label>
           <label>Questions, one per line<textarea required rows={3} value={t.questions.join("\n")} onChange={e => update(t.id,{questions:questions(e.target.value)})}/></label>

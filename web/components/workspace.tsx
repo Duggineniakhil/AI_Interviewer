@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, ApiError, errorText } from "@/lib/api";
-import { Notice, Wordmark } from "@/components/chrome";
+import { Notice, VoicePhoto, Wordmark } from "@/components/chrome";
 
 const storage = "recruiter";
 
@@ -14,6 +14,7 @@ function loginPath() {
 
 export function Workspace({ children }: { children: (token: string) => React.ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname();
   const [token, setToken] = useState("");
   useEffect(() => {
     const current = sessionStorage.getItem(storage);
@@ -39,10 +40,10 @@ export function Workspace({ children }: { children: (token: string) => React.Rea
     finally { sessionStorage.removeItem(storage); router.replace("/login"); }
   }
 
-  return <>
-    <header className="site-header wrap workspace-header"><Wordmark/><nav aria-label="Workspace navigation"><Link href="/dashboard">Interviews</Link><Link href="/ops">Ops</Link><button className="button outline" onClick={signOut}>Sign out</button></nav></header>
+  return <div className="product">
+    <header className="site-header wrap workspace-header"><Wordmark/><nav aria-label="Workspace navigation"><Link href="/dashboard" aria-current={pathname!=="/ops"?"page":undefined}>Interviews</Link><Link href="/ops" aria-current={pathname==="/ops"?"page":undefined}>Ops</Link><button className="button outline" onClick={signOut}>Sign out</button></nav></header>
     <main className="workspace wrap">{token ? children(token) : <p role="status">Opening workspace…</p>}</main>
-  </>;
+  </div>;
 }
 
 export function Login() {
@@ -66,14 +67,19 @@ export function Login() {
     } finally { setBusy(false); }
   }
 
-  return <><header className="site-header wrap"><Wordmark/><Link href="/">Back to home</Link></header>
-    <main className="entry-wrap wrap"><div><p className="eyebrow kicker">RECRUITER WORKSPACE</p><h1>{create ? "Create your account." : "Welcome back."}</h1><p className="lead">Manage interviews and review candidate evidence.</p></div>
-    <form className="paper stack" onSubmit={submit}>
+  return <div className="product"><header className="site-header wrap"><Wordmark/><Link className="button outline" href="/demo">Watch demo ↗</Link></header>
+    <main className="entry-wrap wrap">
+    <VoicePhoto photo="recruiter" label="Samvad for recruiters"/>
+    <div className="entry-copy">
+    <p className="eyebrow kicker">RECRUITER WORKSPACE</p>
+    <h1 key={String(create)}>{create ? <>Create your <em>account.</em></> : <>Welcome <em>back.</em></>}</h1>
+    <p className="lead">{create?"Set up your first voice interview.":"Sign in to manage interviews and review candidates."}</p>
+    <form className="stack" onSubmit={submit}>
       <label>Email<input type="email" name="email" autoComplete="email" required/></label>
       <label>Password<input type="password" name="password" autoComplete={create ? "new-password" : "current-password"} minLength={10} required/></label>
       {create && <label>Recruiter invite code (if required)<input type="password" name="invite_code" autoComplete="off" maxLength={256}/></label>}
       <Notice>{error}</Notice>
-      <button className="button primary" disabled={busy}>{busy ? "Please wait…" : create ? "Create account" : "Sign in"}</button>
+      <button className="button primary" disabled={busy}>{busy ? "Please wait…" : create ? "Create account" : "Sign in"}<span aria-hidden="true">→</span></button>
       <button type="button" className="text-link" disabled={busy} onClick={() => {setCreate(!create);setError("");}}>{create ? "Already registered? Sign in" : "Create an account"}</button>
-    </form></main></>;
+    </form></div></main></div>;
 }

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { api, clock, errorText, terminal, type SessionStatus } from "@/lib/api";
-import { Notice, Wordmark } from "@/components/chrome";
+import { Notice, VoicePhoto, Wordmark } from "@/components/chrome";
 import { VoiceRoom } from "@/components/room";
 
 export type Invitation = {title: string; duration_min: number; consent: string; version: string; recording_available: boolean};
@@ -68,14 +68,18 @@ export function CandidateFlow({slug,stage}: {slug:string; stage:string}) {
   }
 
   if (stage==="room" && ready && auth && state) return <VoiceRoom auth={auth} initial={state} path={path}/>;
-  return <>
-    <header className="site-header wrap"><Wordmark/><span className="eyebrow">CANDIDATE INTERVIEW</span></header>
+  const step=["entry","consent","check","room","done"].indexOf(stage);
+  return <div className="product candidate-flow">
+    <header className="site-header wrap"><Wordmark/><span className="eyebrow">VOICE INTERVIEW</span></header>
     <main className="entry-wrap wrap">
-      <div>
-        <p className="eyebrow kicker">{stage==="done"?"COMPLETE":stage==="check"?"DEVICE CHECK":stage==="consent"?"CONSENT":"VOICE INTERVIEW"}</p>
-        <h1>{stage==="done" ? state?.status==="abandoned"?"Session expired.":"Thank you." : stage==="check"?"Check your microphone.":stage==="consent"?"Before you begin.":invite?.title||auth?.title||"Interview"}</h1>
+      <VoicePhoto photo={stage==="check"?"headphones":stage==="consent"?"candidate":"interview-hero"} label={stage==="done"?"Session ended":"Voice only · No camera"}/>
+      <div className="entry-copy">
+        {stage!=="done" && <ol className="setup-steps" aria-label="Interview progress">
+          {["Details","Consent","Microphone","Room"].map((name,i)=><li key={name} aria-current={i===step?"step":undefined} data-reached={i<=step}>{name}</li>)}
+        </ol>}
+        {stage!=="entry" && auth && <p className="eyebrow kicker">{auth.title}</p>}
+        <h1>{stage==="done" ? state?.status==="abandoned"?"Session expired.":<>Thank <em>you.</em></> : stage==="check"?<>Check your <em>microphone.</em></>:stage==="consent"?<>Before you <em>begin.</em></>:invite?.title||auth?.title||"Interview"}</h1>
         <p className="lead">{stage==="done" ? state?.status==="abandoned" ? "The three-minute resume window has expired." : "Your interview is complete. The recruiter can review your transcript." : stage==="check" ? "Use headphones if you can. This check stays on your device." : stage==="consent" ? "Read how your interview data will be used before entering the room." : invite ? invite.duration_min+" minutes · Voice only" : ""}</p>
-      </div>
       <div className="stack">
         <Notice>{error || (!ready ? "Loading interview…" : "")}</Notice>
         {ready && stage==="entry" && <form className="paper stack" onSubmit={submit}>
@@ -89,9 +93,9 @@ export function CandidateFlow({slug,stage}: {slug:string; stage:string}) {
           <button className="button primary" disabled={busy}>Continue to microphone check</button>
         </form>}
         {ready && stage==="check" && <MicCheck path={path} resume={state?.status!=="invited"}/>}
-      </div>
+      </div></div>
     </main>
-  </>;
+  </div>;
 }
 
 function MicCheck({path,resume}: {path:string; resume:boolean}) {
@@ -131,6 +135,6 @@ function MicCheck({path,resume}: {path:string; resume:boolean}) {
   return <section className="paper stack"><label>Microphone level<meter className="level" min={0} max={1} value={level}/></label>
     <button className="button outline" disabled={busy} onClick={check}>{busy?"Checking…":"Check microphone"}</button>
     <Notice>{status}</Notice>
-    <Link className="button primary" href={path+"/room"}>{resume?"Continue to resume":"Continue to interview"}</Link>
+    {!busy && <Link className="button primary" href={path+"/room"}>{resume?"Continue to resume":"Continue to interview"} →</Link>}
   </section>;
 }

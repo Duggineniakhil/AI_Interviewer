@@ -4,6 +4,7 @@ import { createLocalAudioTrack, LocalAudioTrack, Room, RoomEvent, Track } from "
 import { motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { VoicePhoto } from "@/components/chrome";
 import { api, clock, errorText, terminal } from "@/lib/api";
 import type { CandidateAuth, CandidateState } from "@/components/candidate";
 
@@ -44,7 +45,7 @@ export function VoiceRoom({auth,initial,path}: {auth:CandidateAuth; initial:Cand
       if (current.generation) void call("/pause",{generation:current.generation},true).catch(()=>{});
       return;
     }
-    setActive(false);setBusy(true);setAudioBlocked(false);setAgent("idle");setSpeakers({agent:0,user:0});
+    setActive(false);setBusy(true);setAudioBlocked(false);setConfirmEnd(false);setAgent("idle");setSpeakers({agent:0,user:0});
     try {
       const result=current.generation ? await call<CandidateState>(end?"/end":"/pause",{generation:current.generation},true) : null;
       if (result && terminal(result.status)) router.replace(path+"/done");
@@ -142,7 +143,10 @@ export function VoiceRoom({auth,initial,path}: {auth:CandidateAuth; initial:Cand
         void call("/pause",{generation:current.generation},true).catch(()=>{});
         return;
       }
-      setMuted(false);setActive(true);setStatus("Waiting for interviewer…");
+      const interviewer=Array.from(room.remoteParticipants.values()).find(p=>p.isAgent);
+      setMuted(false);setActive(true);
+      setAgent(interviewer?.attributes["lk.agent.state"]||"idle");
+      setStatus(interviewer?"Connected":"Waiting for interviewer…");
     } catch(err) {
       if (current && connection.current===current) {
         connection.current=null;current.mic.stop();void current.room.disconnect();
@@ -160,21 +164,24 @@ export function VoiceRoom({auth,initial,path}: {auth:CandidateAuth; initial:Cand
       if (connection.current===current)setMuted(!muted);
     } catch(err) {setError(errorText(err));}
   }
-  const speaking=speakers.user>.02?"You’re speaking":agent==="speaking"?"Interviewer speaking":agent==="thinking"?"Interviewer thinking":active?"Listening":status;
-  const motionLevel=Math.max(speakers.agent,speakers.user);
-  return <main className="voice-room">
+  const speaking=!active||status!=="Connected"?status:agent==="speaking"?"Interviewer speaking":muted?"Microphone muted":speakers.user>.02?"You’re speaking":agent==="thinking"?"Interviewer thinking":"Listening";
+  const motionLevel=Math.max(speakers.agent,muted?0:speakers.user);
+  return <main className="voice-room product">
     <header className="room-top"><div><p className="eyebrow">SAMVAD VOICE INTERVIEW</p><strong>{auth.title}</strong>{section && sections ? <p className="room-section">Section {section} of {sections}</p> : null}</div><div><p className="mono">{clock(elapsed)} / {clock(total)}</p><progress aria-label="Interview time elapsed" max={total} value={Math.min(elapsed,total)}/></div></header>
     <div ref={container}/>
     <section className="room-center">
+      {!active && <VoicePhoto photo="headphones" label="Voice only · No camera"/>}
+      <div className="room-prompt">
       <div className="wave" aria-hidden="true">{bars.map((bar,index)=><motion.i key={index} animate={{scaleY:reduced?bar:.22+bar*(.36+Math.min(3*motionLevel,.8))}} transition={{duration:.17,ease:"easeOut"}}/>)}</div>
       <p className="eyebrow room-state" role="status">{speaking}</p>
-      <h1>{caption || (active?"Your interviewer will speak first.":"Your interview room")}</h1>
+      <h1 className={active?"room-question":undefined} key={active?caption:"ready"}>{active ? caption || "Your interviewer will speak first." : <>Your interview <em>room</em></>}</h1>
       {active && <p className="subtle">Say “repeat” to hear the current question again.</p>}
       {!active && <p className="subtle">Audio is shared only after you start. Use Pause to resume within three minutes.</p>}
       {error && <p className="notice" role="alert">{error}</p>}
+      </div>
       <div className="actions room-actions">
         {!active && <button className="button primary" disabled={busy} onClick={join}>{busy?"Connecting…":initial.status==="invited"&&elapsed===0?"Start interview":"Resume interview"}</button>}
-        {active && <><button className="button outline" onClick={mute}>{muted?"Unmute":"Mute"}</button><button className="button outline" onClick={()=>disconnect(false)}>Pause</button><button className="button outline" onClick={()=>setConfirmEnd(true)}>End interview</button></>}
+        {active && <><button className="button outline" aria-pressed={muted} onClick={mute}>{muted?"Unmute":"Mute"}</button><button className="button outline" onClick={()=>disconnect(false)}>Pause</button><button className="button outline end-call" onClick={()=>setConfirmEnd(true)}>End interview</button></>}
         {audioBlocked && <button className="button primary" onClick={()=>void connection.current?.room.startAudio().catch(err=>setError(errorText(err)))}>Enable audio</button>}
       </div>
       {confirmEnd && active && <div className="room-confirm"><p>End this interview permanently?</p><div className="actions"><button className="button outline" onClick={()=>setConfirmEnd(false)}>Keep talking</button><button className="button primary" onClick={()=>{setConfirmEnd(false);void disconnect(true);}}>End now</button></div></div>}

@@ -20,17 +20,17 @@
 .ops-stage small { display:inline; }
 .ops-stage + .ops-stage { margin-top: 13px; }
 .ops-track { position:relative; height:6px; background:#e9e6df; margin-top:5px; border-radius:4px; }
-.ops-track i { position:absolute; inset:0; border-radius:inherit; background:#a0c8b3; transition:width .35s; }
-.ops-track i+i { background:#215e46; }
-.ops-checks { color:#fffefa; background:#173f33; border-color:transparent; }
-.ops-checks small,.ops-checks p { color:#c4dace; font-size:14px; }
+.ops-track i { position:absolute; inset:0; border-radius:inherit; background:#a7c5ff; transition:width .35s; }
+.ops-track i+i { background:var(--blue); }
+.ops-checks { color:white; background:#101f42; border-color:transparent; }
+.ops-checks small,.ops-checks p { color:#c9d9ff; font-size:14px; }
 .ops-checks div { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 0; border-top:1px solid #ffffff35; }
 .ops-checks strong { font: 450 24px var(--serif); color:#d1f2ce; }
 .ops-checks small { margin-top:14px; }
 .ops table { font-size: 14px; }
 .ops td:not(:first-child), .ops th { white-space: nowrap; }
 .ops td:first-child { min-width:145px; overflow-wrap:anywhere; }
-.ops tr.ops-chosen, .ops tr.ops-event { background:#e7eee7; }
+.ops tr.ops-chosen, .ops tr.ops-event { background:#e9f0ff; }
 .ops-detail { margin-top:32px; scroll-margin-top:18px; }
 .ops-detail dt { font-size:13px; color:var(--muted); }
 .ops-detail dd { font-size:20px; }
