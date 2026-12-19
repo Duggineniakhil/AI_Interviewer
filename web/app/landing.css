@@ -140,3 +140,21 @@
   .closing { border-radius:22px; }
   .closing .button { width:100%; }
 }
+
+/* Architecture: flagged in the nav and given its own band so reviewers cannot miss it. */
+.nav-flag { display:inline-flex; align-items:center; gap:8px; padding:6px 14px; border-radius:22px; border:1px solid #ffffff73; }
+.nav-flag::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--marker); }
+.landing-nav.over .nav-flag:hover { background:var(--marker); color:var(--ink); border-color:var(--marker); text-decoration:none; }
+.landing-nav.over .nav-flag:hover::before { background:var(--ink); }
+.built { display:grid; grid-template-columns:1fr 1.1fr; gap:6%; align-items:center; margin-block:10px; padding:clamp(32px,5vw,72px); border-radius:30px; color:#fff; background:radial-gradient(#ffffff14 1px,transparent 1px) center / 18px 18px,var(--night); }
+.built h2 { font-size:clamp(32px,4.2vw,58px); }
+.built p { margin:16px 0 28px; color:#d9cce6; font-size:17px; line-height:1.55; max-width:44ch; }
+.built-flow { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+.built-flow span { display:grid; gap:2px; padding:18px 16px; border-radius:16px; background:#2e1a45; border:1px solid #5d4380; color:#d9cce6; font-size:13px; transition:background .2s,color .2s,border-color .2s; }
+.built-flow small { font:500 11px var(--font-geist-mono),monospace; opacity:.75; }
+.built-flow b { font:620 18px/1.3 var(--display); color:#fff; letter-spacing:-.02em; }
+.built-flow span:first-child,.built-flow:hover span:hover { background:var(--marker); border-color:var(--marker); color:var(--ink); }
+.built-flow span:first-child b { color:var(--ink); }
+.built :focus-visible { outline-color:var(--marker); }
+@media(max-width:860px) { .built { grid-template-columns:1fr; gap:28px; } }
+@media(max-width:640px) { .built { border-radius:22px; padding:28px 20px; } .built-flow { grid-template-columns:1fr 1fr; } .built .button { width:100%; } }

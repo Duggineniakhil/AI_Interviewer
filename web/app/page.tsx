@@ -13,6 +13,7 @@ const facts = [
   ["3 min", "The window to resume after a dropped call, a refresh or a closed tab."],
 ];
 const rubric = [["API reliability", 40, true], ["Debugging under pressure", 35, false], ["Communication", 25, false]] as const;
+const flow = [["Next.js", "Invite"], ["FastAPI", "Authorize"], ["LiveKit", "Connect"], ["Agent", "Interview"], ["Database", "Save"], ["Evaluation", "Review"]];
 const promises = [
   ["Told up front", "Candidates see that the interviewer is an AI and give consent before anything is recorded."],
   ["Voice only", "No camera. Names and contact details are removed before scoring, so the score comes from the answer."],
@@ -24,7 +25,7 @@ export default function Home() {
   return <div className="landing">
     <header className="landing-nav over wrap">
       <Wordmark/>
-      <nav aria-label="Main navigation"><a href="#dashboards">Product</a><a href="#workflow">How it works</a><a href="#candidates">For candidates</a><a href="#calculator">Time calculator</a></nav>
+      <nav aria-label="Main navigation"><a href="#dashboards">Product</a><a href="#workflow">How it works</a><a href="#candidates">For candidates</a><a href="#calculator">Time calculator</a><Link className="nav-flag" href="/architecture">Architecture</Link></nav>
       <div><Link href="/login">Sign in</Link><Link className="button light" href="/dashboard">Get started</Link></div>
     </header>
     <main>
@@ -84,10 +85,20 @@ export default function Home() {
         </div>
       </section>
       <ScreeningCalculator/>
+      <section className="built wrap" aria-labelledby="built-title">
+        <div>
+          <h2 id="built-title">See how it is built.</h2>
+          <p>The architecture page follows one answer from the microphone to the recruiter’s report, and covers recovery after a dropped call, evidence checking and the plan for 10,000 interviews at once.</p>
+          <Link className="button sun" href="/architecture">Open the architecture page</Link>
+        </div>
+        <Link className="built-flow" href="/architecture" aria-label="Open the architecture page">
+          {flow.map(([name, job], i) => <span key={name}><small>{String(i + 1).padStart(2, "0")}</small><b>{name}</b>{job}</span>)}
+        </Link>
+      </section>
       <section className="closing wrap">
         <Image src="/interview-hero.jpg" alt="" fill sizes="(max-width: 900px) 100vw, 700px"/>
         <div><h2>Set up your first interview.</h2><p>Write the rubric or draft it from the job description, then share one link.</p>
-          <div className="actions"><Link className="button primary" href="/interviews/new">Create an interview</Link><Link className="button outline" href="/architecture">See how it is built</Link></div></div>
+          <div className="actions"><Link className="button primary" href="/interviews/new">Create an interview</Link><Link className="button outline" href="/login">Sign in</Link></div></div>
       </section>
     </main>
     <footer className="site-footer wrap"><Wordmark/><Link href="/architecture">Architecture</Link><Link href="/login">Recruiter sign in</Link></footer>

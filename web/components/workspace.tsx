@@ -41,7 +41,7 @@ export function Workspace({ children }: { children: (token: string) => React.Rea
   }
 
   return <div className="product">
-    <header className="site-header wrap workspace-header"><Wordmark/><nav aria-label="Workspace navigation"><Link href="/dashboard" aria-current={pathname!=="/ops"?"page":undefined}>Interviews</Link><Link href="/ops" aria-current={pathname==="/ops"?"page":undefined}>Ops</Link><button className="button outline" onClick={signOut}>Sign out</button></nav></header>
+    <header className="site-header wrap workspace-header"><Wordmark/><nav aria-label="Workspace navigation"><Link href="/dashboard" aria-current={pathname!=="/ops"?"page":undefined}>Interviews</Link><Link href="/ops" aria-current={pathname==="/ops"?"page":undefined}>Ops</Link><Link href="/architecture">Architecture</Link><button className="button outline" onClick={signOut}>Sign out</button></nav></header>
     <main className="workspace wrap">{token ? children(token) : <p role="status">Opening workspace…</p>}</main>
   </div>;
 }
