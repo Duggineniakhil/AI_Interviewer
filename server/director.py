@@ -75,6 +75,7 @@ def advance(s, elapsed):
 def needs_model(s, text, elapsed):
     return (
         s["stage"] == "competency"
+        and bool(text.strip())
         and s["probes"] < 2
         and elapsed + 8000 < s["until"]
         and not (INJECTION.search(text) or REPEAT.search(text) or SKIP.search(text))
@@ -86,6 +87,8 @@ def decide(s, text, elapsed, move=None):
         return advance(s, elapsed)
     if INJECTION.search(text) or REPEAT.search(text):
         return dict(s, kind="clarify")
+    if not text.strip():
+        return s
     if SKIP.search(text) or s["stage"] != "competency":
         return advance(s, elapsed)
     if not needs_model(s, text, elapsed):
@@ -98,13 +101,15 @@ def decide(s, text, elapsed, move=None):
         return advance(s, elapsed)
     # Only speak a short, verified excerpt. Never read model-generated instructions.
     excerpt = move.get("quote")
-    if not isinstance(excerpt, str) or not excerpt.strip() or excerpt not in text:
-        excerpt = " ".join(text.split()[:6])
-    excerpt = " ".join(excerpt.split()[:8])[:90].strip(" .,!?")
+    if (not isinstance(excerpt, str) or not 2 <= len(excerpt.split()) <= 6
+            or excerpt not in text or re.search(r"@|https?://|\d{5,}", excerpt, re.I)):
+        excerpt = ""
+    excerpt = " ".join(excerpt.split())[:90].strip(" .,!?")
     missing = move.get("missing")
     followup = FOLLOWUPS.get(str(missing), FOLLOWUPS["example"])
     return dict(
-        s, kind="probe", probes=s["probes"] + 1, prompt=f"You said, “{excerpt}”. {followup}"
+        s, kind="probe", probes=s["probes"] + 1,
+        prompt=f"You said, “{excerpt}”. {followup}" if excerpt else followup,
     )
 
 

@@ -1,7 +1,6 @@
 """Optional private audio recording with LiveKit Egress and S3-compatible storage."""
 
 import asyncio
-import logging
 import os
 
 from aiohttp import ClientError
@@ -9,7 +8,8 @@ from livekit import api
 
 from database import DB, Attempt, Recording
 
-log = logging.getLogger(__name__)
+from telemetry import emit
+
 ERRORS = (api.TwirpError, ClientError, OSError, ValueError)
 
 
@@ -63,14 +63,14 @@ async def begin_recording(sid, generation, room):
         try:
             await asyncio.to_thread(save_recording, sid, generation, path, info.egress_id)
         except Exception:
-            await stop_recording(info.egress_id)
+            await stop_recording(info.egress_id, sid)
             raise
         if not await asyncio.to_thread(allowed, sid, generation):
-            await stop_recording(info.egress_id)
+            await stop_recording(info.egress_id, sid)
             return None
         return info.egress_id
     except ERRORS:
-        log.warning("Could not start audio recording")
+        emit(sid, "recording_start_error")
         return None
 
 
@@ -79,14 +79,14 @@ def save_recording(sid, generation, path, egress_id):
         db.add(Recording(id=egress_id, session_id=sid, generation=generation, object_key=path))
 
 
-async def stop_recording(egress_id):
+async def stop_recording(egress_id, sid=None):
     if not egress_id:
         return
     try:
         async with asyncio.timeout(6), api.LiveKitAPI() as lk:
             await lk.egress.stop_egress(api.StopEgressRequest(egress_id=egress_id))
     except ERRORS:
-        log.debug("Audio recording may already be closed")
+        emit(sid, "recording_stop_unconfirmed")
 
 
 def sign_url(config, path):

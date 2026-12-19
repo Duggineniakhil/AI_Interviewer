@@ -1,0 +1,62 @@
+.architecture main { padding-block: clamp(32px, 5vw, 74px); }
+.architecture h1 { font-size: clamp(40px, 5.4vw, 76px); margin: 14px 0; }
+.architecture main p:not(.eyebrow) { color: var(--muted); }
+.architecture .intro { max-width: 58ch; font-size: 18px; }
+.flow-menu, .flow-controls, .flow-caption { display: flex; align-items: center; gap: 10px; }
+.flow-menu { margin: 36px 0 24px; flex-wrap: wrap; }
+.flow-menu button {
+  padding: 9px 18px; border-radius: 30px; font-weight: 500;
+  border: 1px solid #d3daea; transition: background-color .2s;
+}
+.flow-menu button:hover { border-color: var(--blue); }
+.flow-menu button[aria-pressed=true] { background: var(--blue); color: white; border-color: var(--blue); }
+.flow-layout { display: grid; grid-template-columns: 1.6fr 1fr; align-items: start; gap: 5%; }
+.flow-map {
+  min-width: 0;
+  border-radius: 22px; color: white; padding: 26px 20px;
+  background: radial-gradient(#ffffff16 1px, transparent 1px) center / 18px 18px, linear-gradient(135deg,#193667,#0c1835);
+}
+.flow-caption { justify-content: space-between; font-size: 13px; margin: 0 12px 22px; }
+.flow-caption span { color: #b2edda; }
+.flow-grid {
+  display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); position: relative;
+  grid-template-rows: repeat(2,1fr); height: clamp(310px, 27vw, 350px);
+}
+.flow-grid svg { position: absolute; width: 100%; height: 100%; pointer-events: none; }
+.flow-grid button {
+  display: grid; place-self: center; align-content: center; position: relative;
+  width: 77%; height: 68%; background: #203c6a; border-radius: 14px; border: 1px solid #5275a9;
+  font-weight: 550; font-size: clamp(14px,1.3vw,18px); transition: background .2s, color .2s;
+}
+.flow-grid button:nth-of-type(4) { grid-area: 2 / 3; }
+.flow-grid button:nth-of-type(5) { grid-area: 2 / 2; }
+.flow-grid button:nth-of-type(6) { grid-area: 2 / 1; }
+.flow-grid button[aria-pressed=true] { background: #b2edda; color: #101f42; border-color: transparent; }
+.flow-grid button:hover, .flow-grid button:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+.flow-grid button span, .flow-grid small { font-size: 12px; font-weight: 450; }
+.flow-grid button span { margin-bottom: 4px; opacity: .82; }
+.flow-copy h2 { font-size: clamp(28px,2.6vw,38px); margin-bottom: 14px; }
+.flow-copy article { margin: 20px 0; padding-top: 20px; border-top: 1px solid var(--line); }
+.flow-copy h3 { margin: 8px 0; }
+.flow-controls { justify-content: space-between; color: var(--blue); font-weight: 550; }
+.flow-controls button { padding: 8px 0; }
+.flow-controls button:disabled { color: var(--muted); }
+.architecture .scope { border-top: 1px solid var(--line); margin-top: 60px; padding-top: 36px; display: grid; grid-template-columns: 1fr 1.5fr; gap: 24px; }
+.architecture .scope h2 { font-size: 30px; }
+@media (prefers-reduced-motion:no-preference) {
+  .flow-grid svg > path:first-child { animation: trace .65s ease-out; stroke-dasharray: 960; }
+  @keyframes trace { from { stroke-dashoffset: 960; } to { stroke-dashoffset: 0; } }
+}
+@media (max-width: 940px) {
+  .flow-layout, .architecture .scope { grid-template-columns: 1fr; gap: 24px; }
+  .architecture main { max-width: 680px; }
+}
+@media (max-width: 600px) {
+  .flow-menu { gap: 6px; margin: 22px 0 16px; }
+  .flow-menu button { padding: 8px 12px; font-size: 14px; }
+  .flow-map { padding: 15px 4px 6px; border-radius: 16px; }
+  .flow-caption { margin-bottom: 6px; font-size: 12px; }
+  .flow-grid { height: clamp(230px, 48vw, 280px); }
+  .flow-grid button { width: 83%; height: 72%; border-radius: 9px; font-size: clamp(11px,3vw,14px); }
+  .flow-grid button span, .flow-grid small { font-size: 10px; }
+}

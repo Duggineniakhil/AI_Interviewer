@@ -11,3 +11,5 @@ node_modules/
 .DS_Store
 .local/
 *.sqlite*
+*.tsbuildinfo
+next-env.d.ts

@@ -18,9 +18,9 @@ from database import (
     uid,
 )
 from evaluation import Evaluator, evaluate
+from telemetry import emit
 
 LEASE = 120_000
-log = logging.getLogger(__name__)
 
 
 def enqueue(db, session_id):
@@ -48,6 +48,8 @@ def claim():
         # An expired job may have already spent credits. Requeue explicitly from the report.
         if job.status == "running":
             job.status, job.error = "failed", "Worker stopped before saving the result."
+            emit(job.session_id, "evaluation_expired")
+            db.add(Event(session_id=job.session_id, type="evaluation_expired"))
             return None
         job.status, job.lease_until, job.lease = "running", at + LEASE, uid()
         job.attempts += 1
@@ -81,6 +83,8 @@ def snapshot(sid):
                 {
                     "id": t.id,
                     "speaker": t.speaker,
+                    "kind": t.kind,
+                    "interrupted": t.interrupted,
                     "text": t.text,
                     "competency_id": t.competency_id,
                     "started_ms": t.started_ms,
@@ -98,6 +102,8 @@ def finish(sid, lease, report=None, error=None):
             return
         job.report, job.error = report, error
         job.status = "ready" if report is not None else "failed"
+        emit(sid, "evaluation_" + job.status)
+        db.add(Event(session_id=sid, type="evaluation_" + job.status))
         job.lease = job.lease_until = None
 
 
@@ -132,7 +138,7 @@ async def run_one(build_providers=providers):
         report["models"] = evaluator.models
         await asyncio.to_thread(finish, sid, lease, report)
     except Exception as exc:
-        log.warning("Evaluation job failed (%s)", type(exc).__name__)
+        emit(sid, "evaluation_error", category=type(exc).__name__)
         await asyncio.to_thread(
             finish, sid, lease, error="Evaluation failed. Retry when the provider is available."
         )

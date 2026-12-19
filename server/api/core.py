@@ -15,6 +15,7 @@ from pydantic import (
     EmailStr,
     Field,
     StringConstraints,
+    ValidationError,
     model_validator,
 )
 from sqlalchemy import select
@@ -35,7 +36,8 @@ from database import (
     now,
     uid,
 )
-from eval_jobs import enqueue
+from eval_jobs import enqueue, providers
+from evaluation import Evaluator
 from recordings import configuration, playback
 from sessions import TERMINAL, event, expire, pause
 
@@ -56,6 +58,10 @@ class Input(BaseModel):
 class Credentials(Input):
     email: EmailStr
     password: str = Field(min_length=10, max_length=128)
+
+
+class Registration(Credentials):
+    invite_code: str = Field(default="", max_length=256)
 
 
 class Topic(Input):
@@ -87,6 +93,12 @@ class Role(Input):
 class Candidate(Input):
     name: Text
     email: EmailStr
+
+
+class DraftInput(Input):
+    title: Text
+    job_description: str = Field(min_length=1, max_length=6000, pattern=r"\S")
+    duration_min: int = Field(ge=2, le=30)
 
 
 class Consent(Input):
@@ -130,7 +142,10 @@ def owner(key: Annotated[str, Depends(bearer)]):
 
 
 @router.post("/register", status_code=201)
-def register(data: Credentials):
+def register(data: Registration):
+    code = os.getenv("RECRUITER_INVITE_CODE")
+    if code and not secrets.compare_digest(data.invite_code.encode(), code.encode()):
+        raise HTTPException(403, "A valid recruiter invite code is required")
     salt = secrets.token_hex(16)
     encoded = salt + ":" + password_hash(data.password, salt)
     try:
@@ -187,6 +202,42 @@ def create(data: Role, user: Annotated[str, Depends(owner)]):
         db.add(item)
         db.flush()
         return view(item)
+
+
+@router.post("/interviews/draft")
+async def draft_rubric(data: DraftInput, _: Annotated[str, Depends(owner)]):
+    models = providers()
+    if not models:
+        raise HTTPException(503, "No rubric drafting provider is configured")
+    try:
+        count = min(4, data.duration_min)
+        suggestions = await Evaluator(models[:1])(
+            f"Draft exactly {count} job-related technical interview competencies. "
+            'Each item needs "name", "questions" (one or two concise open questions), '
+            'and "anchors" (exactly four concrete, ascending scoring descriptions). '
+            'Return {"items":[...]}. Avoid protected attributes, unrelated personal details, '
+            "and requests for employers' confidential information.",
+            data.model_dump(),
+        )
+        if len(suggestions) != count:
+            raise ValueError("Wrong competency count")
+        topics = [
+            Topic(
+                id=uid(),
+                name=item["name"],
+                weight=1,
+                anchors=item["anchors"],
+                questions=item["questions"],
+            )
+            for item in suggestions
+        ]
+    except (RuntimeError, ValueError, TypeError, KeyError, ValidationError) as exc:
+        raise HTTPException(
+            502, "Could not draft a valid rubric. You can edit it manually."
+        ) from exc
+    finally:
+        await asyncio.gather(*(model.aclose() for model in models), return_exceptions=True)
+    return {"rubric": topics}
 
 
 @router.get("/interviews")
@@ -305,10 +356,17 @@ def status(sid: str, key: Annotated[str, Depends(bearer)]):
     with DB.begin() as db:
         a = candidate(db, sid, key)
         expire(db, a, now())
+        duration = a.state.get("total")
+        section = a.state.get("index", -1) + 1 if a.state.get("stage") == "competency" else None
         return {
             "status": a.status,
             "consented": bool(a.consent_at),
             "elapsed_active_ms": a.elapsed_active_ms,
+            "duration_min": duration // 60000
+            if duration
+            else db.get(Interview, a.interview_id).duration_min,
+            "section": section,
+            "sections": len(a.state.get("topics", [])),
         }
 
 
@@ -358,7 +416,7 @@ async def start(sid: str, key: Annotated[str, Depends(bearer)]):
     try:
         await asyncio.wait_for(dispatch(room, sid, gen), timeout=8)
     except (api.TwirpError, ClientError, TimeoutError, OSError, ValueError) as exc:
-        await asyncio.to_thread(release, sid, key, gen, False)
+        await asyncio.to_thread(release, sid, key, gen, False, True)
         raise HTTPException(503, "Could not dispatch interviewer. Resume to retry.") from exc
     return {"generation": gen}
 
@@ -371,6 +429,8 @@ def reserve(sid, key):
         expire(db, a, now())
         if a.status in TERMINAL:
             raise HTTPException(409, "Session ended")
+        if a.generation >= 10:
+            raise HTTPException(409, "Connection limit reached. Contact the recruiter.")
         if a.status == "in_progress" and not a.state.get("joined"):
             raise HTTPException(409, "Already connecting. Try again in 12 seconds.")
         item = db.get(Interview, a.interview_id)
@@ -387,7 +447,7 @@ def reserve(sid, key):
         return a.room_name, a.generation
 
 
-def release(sid, key, gen, end):
+def release(sid, key, gen, end, dispatch_failed=False):
     with DB.begin() as db:
         a = candidate(db, sid, key)
         expire(db, a, now())
@@ -397,7 +457,9 @@ def release(sid, key, gen, end):
                 event(db, a, "completed", reason="candidate ended")
                 enqueue(db, a.id)
             else:
-                pause(db, a, "browser disconnected")
+                if dispatch_failed:
+                    event(db, a, "dispatch_error")
+                pause(db, a, "dispatch failed" if dispatch_failed else "browser disconnected")
         return {"status": a.status}
 
 
@@ -465,6 +527,8 @@ def request_report(sid: str, user: Annotated[str, Depends(owner)]):
         if not job:
             enqueue(db, sid)
         elif job.status == "failed":
+            if job.attempts >= 3:
+                raise HTTPException(409, "Evaluation retry limit reached. Review the transcript.")
             job.status, job.error = "queued", None
         return {"status": job.status if job else "queued"}
 

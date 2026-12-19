@@ -9,7 +9,8 @@ from livekit.agents import APIConnectOptions, APIError, llm
 
 from director import INJECTION
 
-VERSION = "evaluation-v1"
+VERSION = "evaluation-v2"
+CHECKS = ("leading", "repetition", "missed_followup")
 FORMULA = (
     "Hold when the interview is partial or any competency needs review or evidence. "
     "Otherwise reject when a required competency is below 2 or the weighted score is below 2. "
@@ -40,7 +41,7 @@ def prepare(turns, name, email):
     return [
         {**turn, "text": redact(turn["text"], name, email)}
         for turn in turns
-        if turn["speaker"] == "candidate"
+        if turn["speaker"] == "candidate" and turn["text"].strip()
         and turn["competency_id"]
         and not INJECTION.search(turn["text"])
     ]
@@ -118,6 +119,19 @@ def recommendation(results, partial):
     return outcome, round(weighted, 2)
 
 
+def interviewer_checks(rows, questions):
+    """Require an explicit list for each check and real interviewer turn IDs."""
+    ids = {q["id"] for q in questions}
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("interviewer"), dict):
+            continue
+        checks = row["interviewer"]
+        if ids and all(isinstance(checks.get(k), list) and
+                       all(isinstance(t, str) and t in ids for t in checks[k]) for k in CHECKS):
+            return {k: list(dict.fromkeys(checks[k])) for k in CHECKS}
+    return None
+
+
 async def evaluate(data, model):
     topics = [
         {
@@ -129,12 +143,28 @@ async def evaluate(data, model):
     ]
     turns = prepare(data["turns"], data["name"], data["email"])
     extracted = []
+    checks = None
     if turns:
-        extracted = await model(
+        questions = [
+            {"id": t["id"], "text": redact(t["text"], data["name"], data["email"]),
+             "started_ms": t["started_ms"], "kind": t.get("kind")}
+            for t in data["turns"] if t["speaker"] == "agent"
+            and t.get("kind") in ("question", "probe", "clarify")
+            and not t.get("interrupted") and not INJECTION.search(t["text"])
+        ]
+        rows = await model(
             "Extract exact work-related evidence quotes, up to five per competency. Use only "
-            'candidate text. Return {"items":[{"turn_id":"...","quote":"..."}]}.',
-            {"turns": [{k: t[k] for k in ("id", "competency_id", "text")} for t in turns]},
+            "candidate turns as evidence. Separately review interviewer questions in time order. "
+            "Flag leading prompts, unnecessary repetition (exclude requested clarifications), "
+            "and questions where a vague answer warranted a follow-up but the interviewer moved on. "
+            "In the final item list only question IDs for each issue, or empty lists if none. "
+            'Return {"items":[{"turn_id":"...","quote":"..."},{"interviewer":'
+            '{"leading":[],"repetition":[],"missed_followup":[]}}]}.',
+            {"turns": [{k: t[k] for k in ("id", "competency_id", "text", "started_ms")} for t in turns],
+             "questions": questions},
         )
+        checks = interviewer_checks(rows, questions)
+        extracted = [r for r in rows if isinstance(r, dict) and "interviewer" not in r]
     evidence = verify(extracted, turns, topics)
     runs = []
     if any(evidence.values()):
@@ -185,6 +215,7 @@ async def evaluate(data, model):
     return {
         "rubric": data["rubric"],
         "prompt_version": VERSION,
+        "interviewer_checks": checks,
         "competencies": results,
         "recommendation": outcome,
         "weighted_score": weighted,

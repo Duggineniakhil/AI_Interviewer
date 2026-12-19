@@ -5,6 +5,7 @@ from sqlalchemy import select
 import director
 from database import DB, Attempt, Event, Turn, now
 from eval_jobs import enqueue
+from telemetry import emit
 
 GRACE = 180_000
 STALE = 12_000
@@ -13,6 +14,7 @@ TERMINAL = {"completed", "abandoned"}
 
 def event(db, a, name, **payload):
     db.add(Event(session_id=a.id, type=name, payload=payload))
+    emit(a.id, name, **payload)
 
 
 def pause(db, a, reason):
@@ -74,6 +76,8 @@ def checkpoint(
     at=None,
     kind=None,
     confidence=None,
+    metrics=None,
+    signals=(),
 ):
     with DB.begin() as db:
         a = db.get(Attempt, sid, with_for_update=True)
@@ -93,6 +97,8 @@ def checkpoint(
             a.elapsed_active_ms += max(0, at - a.heartbeat)
         a.heartbeat = at
         elapsed = a.elapsed_active_ms
+        for name, timestamp in signals:
+            db.add(Event(session_id=sid, type=name, at_ms=timestamp, payload={"seq": a.seq}))
         if action == "pause":
             pause(db, a, "worker stopped")
         elif action == "answer":
@@ -139,5 +145,7 @@ def checkpoint(
             and s["stage"] != "closed"
         ):
             s = director.advance(s, elapsed)
+        if action in ("spoken", "answer") and metrics is not None:
+            event(db, a, "turn_metrics", seq=a.seq, **metrics)
         a.state = s
         return {"state": s, "elapsed": elapsed, "status": a.status}

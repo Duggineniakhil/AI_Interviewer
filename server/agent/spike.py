@@ -111,6 +111,9 @@ def build_session(*, directed=False) -> AgentSession:
         },
     )
 
+    if directed:
+        return session  # Structured turn measurements are collected by agent.worker.
+
     @session.on("metrics_collected")
     def _on_metrics(ev) -> None:
         m = ev.metrics

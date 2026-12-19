@@ -11,6 +11,24 @@ from recordings import begin_recording, playback
 
 
 class Reports(IsolatedAsyncioTestCase):
+    async def test_interviewer_review_is_separate_from_evidence(self):
+        from evaluation import interviewer_checks
+
+        checks = {"leading": ["q"], "repetition": [], "missed_followup": []}
+        question = {"id": "q", "speaker": "agent", "kind": "question", "started_ms": 1,
+                    "text": "Raj, wasn't SQL the best option?"}
+        answer = {"id": "a", "speaker": "candidate", "competency_id": "db",
+                  "started_ms": 20, "text": "It depends."}
+        model = AsyncMock(return_value=[{"interviewer": checks}])
+        report = await evaluate({"name": "Raj", "email": "raj@example.com", "flags": [],
+            "partial": False, "rubric": [], "turns": [question, answer]}, model)
+        model.assert_awaited_once()
+        self.assertNotIn("Raj", repr(model.call_args))
+        self.assertEqual(report["interviewer_checks"], checks)
+        self.assertEqual(report["audit"]["extracted"], [])
+        self.assertIsNone(interviewer_checks([{"interviewer": checks}], [answer]))
+        self.assertIsNone(interviewer_checks([], [question]))
+
     async def test_verified_evidence_and_score_disagreement(self):
         topic = {
             "id": "db",

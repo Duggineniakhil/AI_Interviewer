@@ -26,6 +26,8 @@ ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / ".env")
 load_dotenv(ROOT / ".local/database.env")
 url = os.getenv("DATABASE_URL") or f"sqlite:///{ROOT / 'samvad.sqlite'}"
+if os.getenv("SAMVAD_ENV") == "production" and not url.startswith(("postgresql://", "postgresql+psycopg://")):
+    raise RuntimeError("Production requires a PostgreSQL DATABASE_URL")
 if url.startswith("postgresql://"):
     url = url.replace("postgresql://", "postgresql+psycopg://", 1)
 engine = create_engine(url, pool_pre_ping=True)
