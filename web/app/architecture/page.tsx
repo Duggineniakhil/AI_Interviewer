@@ -10,10 +10,10 @@ export default function Architecture() {
   return <div className="landing architecture">
     <header className="landing-nav wrap">
       <Wordmark/>
-      <Link href="/" className="text-link">Back to home</Link>
+      <Link href="/">Back to home</Link>
     </header>
     <main className="wrap">
-      <p className="eyebrow">SYSTEM ARCHITECTURE</p>
+      <p className="eyebrow">System architecture</p>
       <h1>Inside a voice interview</h1>
       <p className="intro">Follow an answer from the microphone to the recruiter’s report. Select any step to see what happens there.</p>
       <Explorer/>

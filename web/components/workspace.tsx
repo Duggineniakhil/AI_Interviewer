@@ -67,19 +67,18 @@ export function Login() {
     } finally { setBusy(false); }
   }
 
-  return <div className="product"><header className="site-header wrap"><Wordmark/><Link className="button outline" href="/demo">Watch demo ↗</Link></header>
+  return <div className="product"><header className="site-header wrap"><Wordmark/><Link className="button outline" href="/demo">Watch the walkthrough</Link></header>
     <main className="entry-wrap wrap">
-    <VoicePhoto photo="recruiter" label="Viva for recruiters"/>
+    <VoicePhoto photo="recruiter" label="Review what candidates said, not how they sounded"/>
     <div className="entry-copy">
-    <p className="eyebrow kicker">RECRUITER WORKSPACE</p>
-    <h1 key={String(create)}>{create ? <>Create your <em>account.</em></> : <>Welcome <em>back.</em></>}</h1>
+    <h1 key={String(create)}>{create ? "Create your account." : "Welcome back."}</h1>
     <p className="lead">{create?"Set up your first voice interview.":"Sign in to manage interviews and review candidates."}</p>
     <form className="stack" onSubmit={submit}>
       <label>Email<input type="email" name="email" autoComplete="email" required/></label>
       <label>Password<input type="password" name="password" autoComplete={create ? "new-password" : "current-password"} minLength={10} required/></label>
       {create && <label>Recruiter invite code (if required)<input type="password" name="invite_code" autoComplete="off" maxLength={256}/></label>}
       <Notice>{error}</Notice>
-      <button className="button primary" disabled={busy}>{busy ? "Please wait…" : create ? "Create account" : "Sign in"}<span aria-hidden="true">→</span></button>
+      <button className="button primary" disabled={busy}>{busy ? "Please wait…" : create ? "Create account" : "Sign in"}</button>
       <button type="button" className="text-link" disabled={busy} onClick={() => {setCreate(!create);setError("");}}>{create ? "Already registered? Sign in" : "Create an account"}</button>
     </form></div></main></div>;
 }

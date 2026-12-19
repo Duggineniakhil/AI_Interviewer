@@ -33,14 +33,14 @@ function DashboardContent({token}: {token: string}) {
   return <>
     <section className="role-banner">
       <Image src="/team.jpg" alt="" fill sizes="(max-width:720px) 100vw, 600px" loading="eager"/>
-      <div><p className="eyebrow kicker">RECRUITER WORKSPACE</p>
-        <h1>Your <em>interviews</em></h1>
-        <Link href="/interviews/new" className="button primary"><span aria-hidden="true">+</span> New interview</Link>
+      <div><h1>Your interviews</h1>
+        <p>Each role has its own rubric and candidate link. Open one to review transcripts and evidence.</p>
+        <Link href="/interviews/new" className="button light"><span aria-hidden="true">+</span> New interview</Link>
       </div>
     </section>
     <Notice>{error}</Notice>
     {!value && !error && <p role="status">Loading interviews…</p>}
-    {value?.length === 0 && <div className="empty"><h2>Set up your first role</h2><p>Choose the skills to assess, add questions and share the interview link.</p><Link className="text-link" href="/demo">Watch the walkthrough →</Link></div>}
+    {value?.length === 0 && <div className="empty"><h2>Set up your first role</h2><p>Choose the skills to assess, add questions and share the interview link.</p><Link className="text-link" href="/demo">Watch the walkthrough</Link></div>}
     {!!value?.length && <>
       <div className="role-tools">
         <div role="group" aria-label="Interview status">{["all","open","closed"].map(key=>
@@ -73,11 +73,11 @@ function Details({id, token}: {id: string; token: string}) {
   }
   return <>
     <Link className="back" href="/dashboard">← All interviews</Link>
-    <div className="page-heading"><div><p className="eyebrow kicker">{role.duration_min} MINUTES · VOICE INTERVIEW</p><h1>{role.title}</h1></div><Link className="button outline" href={"/interviews/" + id + "/edit"}>Edit interview</Link></div>
-    {role.status === "open" && <section className="share"><div><h2>Candidate link</h2><p>Share this link to invite a candidate.</p></div><div className="actions"><Link className="button outline" href={role.share_path} target="_blank">Open link ↗</Link><button className="button primary" onClick={() => copy(role.share_path)}>Copy link</button></div><Notice>{copied}</Notice></section>}
+    <div className="page-heading"><div><p className="eyebrow kicker">{role.duration_min}-minute voice interview</p><h1>{role.title}</h1></div><Link className="button outline" href={"/interviews/" + id + "/edit"}>Edit interview</Link></div>
+    {role.status === "open" && <section className="share"><div><h2>Candidate link</h2><p>Share this link to invite a candidate.</p></div><div className="actions"><Link className="button outline" href={role.share_path} target="_blank">Open link</Link><button className="button primary" onClick={() => copy(role.share_path)}>Copy link</button></div><Notice>{copied}</Notice></section>}
     <div className="section-head"><h2>Candidates <small>{role.candidates.length}</small></h2>{role.candidates.length > 0 && <input aria-label="Search candidates" placeholder="Search candidates" value={search} onChange={e => setSearch(e.target.value)}/>}</div>
     {!candidates.length ? <p className="empty">{search ? "No candidates match your search." : "Candidates appear here after registering."}</p> :
-      <div className="table-scroll people"><table><thead><tr><th>Candidate</th><th>Status</th><th>Review</th></tr></thead><tbody>{candidates.map(c => <tr key={c.id}><td><strong>{c.name}</strong><br/><span className="subtle">{c.email}</span></td><td><Status value={c.status}/></td><td><Link className="text-link" href={"/sessions/" + c.id}>{terminal(c.status) ? "Evaluation report" : "Transcript"} ↗</Link></td></tr>)}</tbody></table></div>}
+      <div className="table-scroll people"><table><thead><tr><th>Candidate</th><th>Status</th><th>Review</th></tr></thead><tbody>{candidates.map(c => <tr key={c.id}><td><strong>{c.name}</strong><br/><span className="subtle">{c.email}</span></td><td><Status value={c.status}/></td><td><Link className="text-link" href={"/sessions/" + c.id}>{terminal(c.status) ? "Evaluation report" : "Transcript"}</Link></td></tr>)}</tbody></table></div>}
   </>;
 }
 
@@ -136,7 +136,7 @@ function Editor({data, token}: {data?: RoleDetail; token: string}) {
   }
   return <>
     <Link className="back" href={data ? "/interviews/" + data.id : "/dashboard"}>← Back</Link>
-    <div className="page-heading"><h1>{data ? "Edit" : "New"} <em>interview</em></h1></div>
+    <div className="page-heading"><h1>{data ? "Edit interview" : "New interview"}</h1></div>
     <form ref={form} onSubmit={save} className="form-layout">
       <section className="paper stack"><h2>Role details</h2>
         <label>Role title<input name="title" required maxLength={500} defaultValue={data?.title} placeholder="Backend engineer"/></label>

@@ -37,7 +37,6 @@ export default function ScreeningCalculator() {
   return (
     <section id="calculator" className="screening wrap" aria-labelledby="calculator-heading">
       <div className="screening-inputs">
-        <p className="eyebrow">TIME CALCULATOR</p>
         <h2 id="calculator-heading">What could your team save?</h2>
         <p>Compare a screening call with the time it takes to review a Viva report for each candidate.</p>
         {fields.map(({ key, label, max }) => {
@@ -75,7 +74,7 @@ export default function ScreeningCalculator() {
                 value={value}
                 aria-valuetext={text}
                 aria-label={key === "candidates" ? label : label + " per candidate"}
-                style={{backgroundImage: "linear-gradient(to right, var(--blue) " + fill + "%, #dee6f7 " + fill + "%)"}}
+                style={{backgroundImage: "linear-gradient(to right, var(--accent) " + fill + "%, #e7e0e7 " + fill + "%)"}}
                 onChange={event => setValues({...values, [key]: event.currentTarget.valueAsNumber})}
               />
               {key === "candidates" && (

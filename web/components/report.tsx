@@ -81,12 +81,12 @@ function ReportContent({id, token}: {id: string; token: string}) {
   const report=value.report;
   return <>
     <Link className="back" href="/dashboard">← All interviews</Link>
-    <div className="page-heading"><div><p className="eyebrow kicker">CANDIDATE ASSESSMENT</p><h1>{value.name}</h1><p className="subtle">{value.email} · {clock(value.elapsed_active_ms)} active time</p></div><div className="actions"><Status value={value.status}/><button className="button outline" onClick={load}>Refresh</button></div></div>
+    <div className="page-heading"><div><p className="eyebrow kicker">Candidate assessment</p><h1>{value.name}</h1><p className="subtle">{value.email} · {clock(value.elapsed_active_ms)} active time</p></div><div className="actions"><Status value={value.status}/><button className="button outline" onClick={load}>Refresh</button></div></div>
     <Notice>{error}</Notice>
     <div className="report-layout">
       <div className="stack">
         {report ? <>
-          <section className="assessment"><div><p className="eyebrow">SUGGESTED OUTCOME</p><h2 className="capitalize">{report.recommendation}</h2><p>{report.confidence} confidence{report.partial ? " · partial interview" : ""}</p></div><p className="report-score">{report.weighted_score ?? "—"}<small> / 4</small></p></section>
+          <section className="assessment"><div><p className="eyebrow">Suggested outcome</p><h2 className="capitalize">{report.recommendation}</h2><p>{report.confidence} confidence{report.partial ? " · partial interview" : ""}</p></div><p className="report-score">{report.weighted_score ?? "—"}<small> / 4</small></p></section>
           <details className="report-rule"><summary>How the recommendation is calculated</summary><p>{report.formula}</p></details>
           {!!report.flags.length && <Notice>Review flags · {report.flags.map(statusLabel).join(", ")}</Notice>}
           {audio.length > 0 && <audio ref={player} controls preload="none" aria-label="Interview recording"/>}

@@ -1,4 +1,5 @@
 import "@fontsource-variable/fraunces";
+import "@fontsource-variable/bricolage-grotesque";
 import "./globals.css";
 import "./product.css";
 import { GeistSans } from "geist/font/sans";

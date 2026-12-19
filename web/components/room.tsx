@@ -4,13 +4,12 @@ import { createLocalAudioTrack, LocalAudioTrack, Room, RoomEvent, Track } from "
 import { motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { VoicePhoto } from "@/components/chrome";
 import { api, clock, errorText, terminal } from "@/lib/api";
 import type { CandidateAuth, CandidateState } from "@/components/candidate";
 
 type Connection = { room: Room; mic: LocalAudioTrack; generation?: number; retries: number; blur: boolean };
 type Speaker = {agent:boolean; text:string};
-const bars=[.2,.36,.55,.72,.46,.88,1,.69,.94,.53,.7,.42,.25];
+const bars=[.45,.8,1,.65,.9,.5];
 
 export function VoiceRoom({auth,initial,path}: {auth:CandidateAuth; initial:CandidateState; path:string}) {
   const router=useRouter();
@@ -168,23 +167,26 @@ export function VoiceRoom({auth,initial,path}: {auth:CandidateAuth; initial:Cand
   }
   const speaking=!active||status!=="Connected"?status:agent==="speaking"?"Interviewer speaking":muted?"Microphone muted":speakers.user>.02?"You’re speaking":agent==="thinking"?"Interviewer thinking":"Listening";
   const motionLevel=Math.max(speakers.agent,muted?0:speakers.user);
-  return <main className="voice-room product">
-    <header className="room-top"><div><p className="eyebrow">VIVA VOICE INTERVIEW</p><strong>{auth.title}</strong>{section && sections ? <p className="room-section">Section {section} of {sections}</p> : null}</div><div><p className="mono">{clock(elapsed)} / {clock(total)}</p><progress aria-label="Interview time elapsed" max={total} value={Math.min(elapsed,total)}/></div></header>
+  const listening=active && status==="Connected" && agent!=="speaking" && agent!=="thinking";
+  return <main className="voice-room" data-active={active} data-state={listening?"listening":"speaking"}>
+    <header className="room-top"><div><p className="eyebrow">Viva voice interview</p><strong>{auth.title}</strong>{section && sections ? <p className="room-section">Section {section} of {sections}</p> : null}</div><div><p className="mono">{clock(elapsed)} / {clock(total)}</p><progress aria-label="Interview time elapsed" max={total} value={Math.min(elapsed,total)}/></div></header>
     <div ref={container}/>
     <section className="room-center">
-      {!active && <VoicePhoto photo="headphones" label="Voice only · No camera"/>}
       <div className="room-prompt">
-      <div className="wave" aria-hidden="true">{bars.map((bar,index)=><motion.i key={index} animate={{scaleY:reduced?bar:.22+bar*(.36+Math.min(3*motionLevel,.8))}} transition={{duration:.17,ease:"easeOut"}}/>)}</div>
+      <div className="orb" aria-hidden="true">
+        <motion.span className="orb-core" animate={{scale:reduced?1:1+Math.min(motionLevel*1.6,.32)}} transition={{duration:.18,ease:"easeOut"}}/>
+        <span className="wave">{bars.map((bar,index)=><motion.i key={index} animate={{scaleY:reduced?bar:.25+bar*(.3+Math.min(3*motionLevel,.75))}} transition={{duration:.17,ease:"easeOut"}}/>)}</span>
+      </div>
       <p className="eyebrow room-state" role="status">{speaking}</p>
-      <h1 className={active?"room-question":undefined} key={active?caption:"ready"}>{active ? caption || "Your interviewer will speak first." : <>Your interview <em>room</em></>}</h1>
+      <h1 className={active?"room-question":undefined} key={active?caption:"ready"}>{active ? caption || "Your interviewer will speak first." : "Your interview room"}</h1>
       {active && <p className="subtle">Say “repeat” to hear the current question again.</p>}
       {!active && <p className="subtle">Audio is shared only after you start. Use Pause to resume within three minutes.</p>}
       {error && <p className="notice" role="alert">{error}</p>}
-      </div>
       <div className="actions room-actions">
         {!active && <button className="button primary" disabled={busy} onClick={join}>{busy?"Connecting…":initial.status==="invited"&&elapsed===0?"Start interview":"Resume interview"}</button>}
         {active && <><button className="button outline" aria-pressed={muted} onClick={mute}>{muted?"Unmute":"Mute"}</button><button className="button outline" onClick={()=>disconnect(false)}>Pause</button><button className="button outline end-call" onClick={()=>setConfirmEnd(true)}>End interview</button></>}
         {audioBlocked && <button className="button primary" onClick={()=>void connection.current?.room.startAudio().catch(err=>setError(errorText(err)))}>Enable audio</button>}
+      </div>
       </div>
       {confirmEnd && active && <div className="room-confirm"><p>End this interview permanently?</p><div className="actions"><button className="button outline" onClick={()=>setConfirmEnd(false)}>Keep talking</button><button className="button primary" onClick={()=>{setConfirmEnd(false);void disconnect(true);}}>End now</button></div></div>}
     </section>

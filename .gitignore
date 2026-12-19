@@ -13,3 +13,4 @@ node_modules/
 *.sqlite*
 *.tsbuildinfo
 next-env.d.ts
+.media-staging/

@@ -70,15 +70,15 @@ export function CandidateFlow({slug,stage}: {slug:string; stage:string}) {
   if (stage==="room" && ready && auth && state) return <VoiceRoom auth={auth} initial={state} path={path}/>;
   const step=["entry","consent","check","room","done"].indexOf(stage);
   return <div className="product candidate-flow">
-    <header className="site-header wrap"><Wordmark/><span className="eyebrow">VOICE INTERVIEW</span></header>
+    <header className="site-header wrap"><Wordmark/><span className="subtle">Voice interview</span></header>
     <main className="entry-wrap wrap">
-      <VoicePhoto photo={stage==="check"?"headphones":stage==="consent"?"candidate":"interview-hero"} label={stage==="done"?"Session ended":"Voice only · No camera"}/>
+      <VoicePhoto photo={stage==="check"?"headphones":stage==="consent"?"candidate":stage==="done"?"wave":"hello"} label={stage==="done"?"Session ended":"Voice only · No camera"}/>
       <div className="entry-copy">
         {stage!=="done" && <ol className="setup-steps" aria-label="Interview progress">
           {["Details","Consent","Microphone","Room"].map((name,i)=><li key={name} aria-current={i===step?"step":undefined} data-reached={i<=step}>{name}</li>)}
         </ol>}
-        {stage!=="entry" && auth && <p className="eyebrow kicker">{auth.title}</p>}
-        <h1>{stage==="done" ? state?.status==="abandoned"?"Session expired.":<>Thank <em>you.</em></> : stage==="check"?<>Check your <em>microphone.</em></>:stage==="consent"?<>Before you <em>begin.</em></>:invite?.title||auth?.title||"Interview"}</h1>
+        {stage!=="entry" && auth && <p className="role-name">{auth.title}</p>}
+        <h1>{stage==="done" ? state?.status==="abandoned"?"Session expired.":"Thank you." : stage==="check"?"Check your microphone.":stage==="consent"?"Before you begin.":invite?.title||auth?.title||"Interview"}</h1>
         <p className="lead">{stage==="done" ? state?.status==="abandoned" ? "The three-minute resume window has expired." : "Your interview is complete. The recruiter can review your transcript." : stage==="check" ? "Use headphones if you can. This check stays on your device." : stage==="consent" ? "Read how your interview data will be used before entering the room." : invite ? invite.duration_min+" minutes · Voice only" : ""}</p>
       <div className="stack">
         <Notice>{error || (!ready ? "Loading interview…" : "")}</Notice>
@@ -135,6 +135,6 @@ function MicCheck({path,resume}: {path:string; resume:boolean}) {
   return <section className="paper stack"><label>Microphone level<meter className="level" min={0} max={1} value={level}/></label>
     <button className="button outline" disabled={busy} onClick={check}>{busy?"Checking…":"Check microphone"}</button>
     <Notice>{status}</Notice>
-    {!busy && <Link className="button primary" href={path+"/room"}>{resume?"Continue to resume":"Continue to interview"} →</Link>}
+    {!busy && <Link className="button primary" href={path+"/room"}>{resume?"Continue to resume":"Continue to interview"}</Link>}
   </section>;
 }

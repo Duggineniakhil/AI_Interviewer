@@ -79,7 +79,7 @@ function Timeline({session:s}:{session:Session}) {
     (!e.seq && !["connected","consent","completed","evaluation_ready"].includes(e.kind)));
   return <section className="paper ops-detail" id="timeline">
     <div className="section-head"><h2>{s.title} · {s.id.slice(0,8)}</h2>
-      {terminal(s.status) && <Link className="text-link" href={"/sessions/"+s.id}>Open report →</Link>}
+      {terminal(s.status) && <Link className="text-link" href={"/sessions/"+s.id}>Open report</Link>}
     </div>
     <dl>{Object.entries({
       "Active / budget":clock(s.elapsed)+" / "+(s.budget ? clock(s.budget) : "—"),
@@ -138,14 +138,14 @@ function Monitor({token}:{token:string}) {
     : s.status === filter));
   const current = visible.find(s=>s.id===selected);
   return <div className="ops">
-    <div className="page-heading"><div><p className="eyebrow kicker">RECRUITER WORKSPACE</p><h1>Interview operations</h1></div>
+    <div className="page-heading"><div><h1>Interview operations</h1></div>
       <div className="actions"><small role="status">{data && "Updated "+time(data.at)}</small>
-        <button className="button outline" disabled={busy} onClick={refresh}>{busy?"Refreshing…":"Refresh ↻"}</button></div>
+        <button className="button outline" disabled={busy} onClick={refresh}>{busy?"Refreshing…":"Refresh"}</button></div>
     </div>
     <Notice>{error && (data ? "Showing the previous snapshot. " : "")+error}</Notice>
     {data && (!sessions.length ? <div className="empty stack"><h2>No interviews have started yet.</h2>
       <p>Once a candidate starts, their session will appear here. This page refreshes every 30 seconds.</p>
-      <Link className="button primary" href="/dashboard">View interviews →</Link></div> : <>
+      <Link className="button primary" href="/dashboard">View interviews</Link></div> : <>
       <p className="subtle">Latest {sessions.length} started sessions (up to {data.limit}) · Refreshes every 30 seconds · Dashes mean no measurement</p>
       <Summary sessions={sessions}/>
       <div className="section-head"><h2>Recent sessions</h2>

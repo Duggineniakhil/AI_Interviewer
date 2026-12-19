@@ -111,9 +111,9 @@ export default function DashboardTour() {
   const reduced = !!useReducedMotion();
   return <section id="dashboards" className="tour wrap" ref={container} aria-labelledby="tour-title">
     <div className="tour-intro">
-      <div><p className="eyebrow">DASHBOARD PREVIEW</p><h2 id="tour-title">Inside Viva</h2></div>
-      <div className="tour-switch" role="group" aria-label="Dashboard view">
-        {["Recruiter","Interviewer"].map(view =>
+      <div><h2 id="tour-title">Two sides of the same interview.</h2><p className="lead">What the recruiter reviews and what the candidate hears. Click through both.</p></div>
+      <div className="tour-switch" role="group" aria-label="Preview side">
+        {["Recruiter","Candidate"].map(view =>
           <button type="button" key={view} aria-pressed={mode===view} onClick={() => setMode(view)}>
             {view===mode && <motion.span className="tour-pill" layoutId="tour-pill" transition={{duration: reduced ? 0 : .25}}/>}
             <span>{view}</span>

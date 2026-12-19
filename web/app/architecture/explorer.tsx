@@ -88,12 +88,12 @@ export default function Explorer() {
         <div className="flow-caption mono">{flow.name} <span>{flow.status}</span></div>
         <div className="flow-grid">
           <svg viewBox="0 0 600 320" preserveAspectRatio="none" aria-hidden="true">
-            <path d="M100 80 H500 V240 H100" fill="none" stroke="#7997cd" strokeWidth="2"/>
-            {[200,400].map(x => <g key={x} fill="#b2edda">
+            <path d="M100 80 H500 V240 H100" fill="none" stroke="#b79bd0" strokeWidth="2"/>
+            {[200,400].map(x => <g key={x} fill="#ffd84a">
               <path d={`M${x-6} 72 l12 8 -12 8z`}/>
               <path d={`M${x+6} 232 l-12 8 12 8z`}/>
             </g>)}
-            <path d="M492 154 h16 l-8 12z" fill="#b2edda"/>
+            <path d="M492 154 h16 l-8 12z" fill="#ffd84a"/>
           </svg>
           {flow.steps.map(([name, tag], i) =>
             <button type="button" key={name} aria-pressed={step === i} onClick={() => setStep(i)}>

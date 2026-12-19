@@ -6,18 +6,18 @@
 .flow-menu { margin: 36px 0 24px; flex-wrap: wrap; }
 .flow-menu button {
   padding: 9px 18px; border-radius: 30px; font-weight: 500;
-  border: 1px solid #d3daea; transition: background-color .2s;
+  border: 1px solid #d9cfe4; transition: background-color .2s;
 }
-.flow-menu button:hover { border-color: var(--blue); }
-.flow-menu button[aria-pressed=true] { background: var(--blue); color: white; border-color: var(--blue); }
+.flow-menu button:hover { border-color: var(--accent); }
+.flow-menu button[aria-pressed=true] { background: var(--accent); color: white; border-color: var(--accent); }
 .flow-layout { display: grid; grid-template-columns: 1.6fr 1fr; align-items: start; gap: 5%; }
 .flow-map {
   min-width: 0;
   border-radius: 22px; color: white; padding: 26px 20px;
-  background: radial-gradient(#ffffff16 1px, transparent 1px) center / 18px 18px, linear-gradient(135deg,#193667,#0c1835);
+  background: radial-gradient(#ffffff16 1px, transparent 1px) center / 18px 18px, linear-gradient(135deg,#3a1650,var(--night));
 }
 .flow-caption { justify-content: space-between; font-size: 13px; margin: 0 12px 22px; }
-.flow-caption span { color: #b2edda; }
+.flow-caption span { color: var(--marker); }
 .flow-grid {
   display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); position: relative;
   grid-template-rows: repeat(2,1fr); height: clamp(310px, 27vw, 350px);
@@ -25,20 +25,20 @@
 .flow-grid svg { position: absolute; width: 100%; height: 100%; pointer-events: none; }
 .flow-grid button {
   display: grid; place-self: center; align-content: center; position: relative;
-  width: 77%; height: 68%; background: #203c6a; border-radius: 14px; border: 1px solid #5275a9;
+  width: 77%; height: 68%; background: #2e1a45; border-radius: 14px; border: 1px solid #5d4380;
   font-weight: 550; font-size: clamp(14px,1.3vw,18px); transition: background .2s, color .2s;
 }
 .flow-grid button:nth-of-type(4) { grid-area: 2 / 3; }
 .flow-grid button:nth-of-type(5) { grid-area: 2 / 2; }
 .flow-grid button:nth-of-type(6) { grid-area: 2 / 1; }
-.flow-grid button[aria-pressed=true] { background: #b2edda; color: #101f42; border-color: transparent; }
+.flow-grid button[aria-pressed=true] { background: var(--marker); color: var(--night); border-color: transparent; }
 .flow-grid button:hover, .flow-grid button:focus-visible { outline: 2px solid white; outline-offset: 3px; }
 .flow-grid button span, .flow-grid small { font-size: 12px; font-weight: 450; }
 .flow-grid button span { margin-bottom: 4px; opacity: .82; }
 .flow-copy h2 { font-size: clamp(28px,2.6vw,38px); margin-bottom: 14px; }
 .flow-copy article { margin: 20px 0; padding-top: 20px; border-top: 1px solid var(--line); }
 .flow-copy h3 { margin: 8px 0; }
-.flow-controls { justify-content: space-between; color: var(--blue); font-weight: 550; }
+.flow-controls { justify-content: space-between; color: var(--accent-deep); font-weight: 550; }
 .flow-controls button { padding: 8px 0; }
 .flow-controls button:disabled { color: var(--muted); }
 .architecture .scope { border-top: 1px solid var(--line); margin-top: 60px; padding-top: 36px; display: grid; grid-template-columns: 1fr 1.5fr; gap: 24px; }
