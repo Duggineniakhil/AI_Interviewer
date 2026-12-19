@@ -40,7 +40,7 @@ function DashboardContent({token}: {token: string}) {
     </section>
     <Notice>{error}</Notice>
     {!value && !error && <p role="status">Loading interviews…</p>}
-    {value?.length === 0 && <div className="empty"><h2>Set up your first role</h2><p>Choose the skills to assess, add questions and share the interview link.</p><Link className="text-link" href="/demo">Watch the walkthrough</Link></div>}
+    {value?.length === 0 && <div className="empty"><h2>Set up your first role</h2><p>Choose the skills to assess, add questions and share the interview link.</p><Link className="button primary" href="/interviews/new">New interview</Link></div>}
     {!!value?.length && <>
       <div className="role-tools">
         <div role="group" aria-label="Interview status">{["all","open","closed"].map(key=>

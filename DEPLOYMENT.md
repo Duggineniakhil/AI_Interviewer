@@ -31,7 +31,7 @@ Import the repository in Vercel with **Root Directory** set to `web`. Use the Ne
 
 Use a synthetic role and separate browser profiles. The first three checks require no model requests. The remaining checks use provider credits.
 
-- [ ] Load the homepage, play a demo chapter, toggle the calculator and open the architecture guide.
+- [ ] Load the homepage, switch the sample interview role, toggle the calculator and open the architecture guide.
 - [ ] Verify `/api/ops` returns 401 when signed out. Register with the private invite code. Confirm an invalid code is rejected.
 - [ ] Create a two-minute role manually with one competency. Open the candidate link and check consent and microphone permission. Confirm another recruiter cannot access the report.
 - [ ] Start one interview. Give a vague answer, interrupt with a repeat request, then answer concretely. Confirm another prompt never exposes a scoring anchor.

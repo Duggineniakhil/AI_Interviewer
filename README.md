@@ -162,4 +162,4 @@ The suite runs without API credits. It covers checkpointing and recovery, stale-
 
 ## Credits
 
-Photography and video from Pexels, used under the Pexels license; sources are listed on the `/credits` page.
+Photography and video from Pexels, used under the Pexels license.

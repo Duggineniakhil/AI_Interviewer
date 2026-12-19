@@ -67,7 +67,7 @@ export function Login() {
     } finally { setBusy(false); }
   }
 
-  return <div className="product"><header className="site-header wrap"><Wordmark/><Link className="button outline" href="/demo">Watch the walkthrough</Link></header>
+  return <div className="product"><header className="site-header wrap"><Wordmark/><Link className="button outline" href="/">Back to home</Link></header>
     <main className="entry-wrap wrap">
     <VoicePhoto photo="recruiter" label="Review what candidates said, not how they sounded"/>
     <div className="entry-copy">

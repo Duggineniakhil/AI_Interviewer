@@ -90,6 +90,6 @@ export default function Home() {
           <div className="actions"><Link className="button primary" href="/interviews/new">Create an interview</Link><Link className="button outline" href="/architecture">See how it is built</Link></div></div>
       </section>
     </main>
-    <footer className="site-footer wrap"><Wordmark/><Link href="/demo">Walkthrough</Link><Link href="/architecture">Architecture</Link><Link href="/credits">Photo credits</Link><Link href="/login">Recruiter sign in</Link></footer>
+    <footer className="site-footer wrap"><Wordmark/><Link href="/architecture">Architecture</Link><Link href="/login">Recruiter sign in</Link></footer>
   </div>;
 }
